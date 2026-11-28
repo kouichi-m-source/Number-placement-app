@@ -57,7 +57,11 @@ Python のインストールなしで使えます。
 
 `web/` フォルダの中身が、そのままWebアプリです(GitHub Pages で公開します)。
 
-- 公開後のアドレス(目安): `https://kouichi-m-source.github.io/Number-placement-app/`
+- **Web版を開く: <https://kouichi-m-source.github.io/Number-placement-app/>**
+- アドレスを入力せずに開くには、スマホ・iPad のカメラで下のQRコードを読み取ってください
+
+<p align="center"><a href="https://kouichi-m-source.github.io/Number-placement-app/"><img src="assets/qr-web.png" alt="Web版のQRコード" width="180"></a></p>
+
 - **iPad**: Safari で開き、共有ボタン → **「ホーム画面に追加」** を選ぶと、アプリのように全画面で使えます(一度開けば、オフラインでも使えます)
 - **Android**: Chrome で開き、メニュー(︙)→ **「アプリをインストール」または「ホーム画面に追加」**
 - **Windows / Mac のパソコン**: Chrome や Edge で開くだけで使えます(アドレスバーの「インストール」で、アプリのように起動もできます)。Windows にはexe版もあります
