@@ -97,7 +97,7 @@ out["paper"] = lay
 # hit_test
 hits = []
 class FA:
-    pass
+    annot_k = lambda self: 1  # 用紙なしと同じ(換算率 1)
 for t in range(300):
     f = FA(); f.cur_page = 0; f.pages = {0: pages[0]}
     f.zoom = rnd.choice([0.3, 1.0, 2.5])

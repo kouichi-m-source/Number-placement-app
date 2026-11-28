@@ -17,7 +17,7 @@ const S = {
   sel: null, selArrow: 0,
   view: { z: 1, tx: 0, ty: 0 },
   annotName: null, dirty: false, undo: [], redo: [],
-  paper: { size: C.NO_PAPER, orient: "自動", margin: "10", dpi: "200" },
+  paper: { size: "A4", orient: "横", margin: "10", dpi: "200" },
   sortMode: 0, placeMode: true,
   pend: { font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
   drag: null, pointers: new Map(), gesture: null, ghost: null, lastTap: null, lp: null, menuAt: 0,
@@ -310,10 +310,11 @@ function draw() {
     ctx.restore();
   }
   const list = anns();
-  list.forEach((a) => { if (C.isPlaced(a)) drawAnnotation(ctx, a); });
+  const K = annotK();
+  list.forEach((a) => { if (C.isPlaced(a)) drawAnnotation(ctx, C.sizeScaled(a, K)); });
   const sa = curAnn();
-  if (sa && C.isPlaced(sa)) drawSelection(ctx, sa, S.selArrow, z, S.touch);
-  if (S.ghost) drawAnnotation(ctx, S.ghost);
+  if (sa && C.isPlaced(sa)) drawSelection(ctx, C.sizeScaled(sa, K), S.selArrow, z, S.touch);
+  if (S.ghost) drawAnnotation(ctx, C.sizeScaled(S.ghost, K));
 }
 
 // ------------------------------------------------------ 図面の読み込み ---
@@ -410,8 +411,13 @@ async function goPage(n) {
   status(msg);
 }
 
+/** 注記の大きさ(用紙の上での大きさ)→ 画像ピクセルの換算率。用紙なしなら 1 */
+function annotK(base = S.base) { return base ? C.annotK(base.W, base.H, S.paper) : 1; }
+
 function autoDefaults(base) {
-  const fs = Math.trunc(Math.min(80, Math.max(16, base.W / 80)));
+  // 用紙があるときは「用紙の上での大きさ」(200dpi の用紙ピクセル)で、図面の大きさによらず一定。用紙なしのときは図面の大きさから決める
+  const paperOn = Object.hasOwn(C.PAPERS, S.paper.size);
+  const fs = paperOn ? 36 : Math.trunc(Math.min(80, Math.max(16, base.W / 80)));
   S.common.font_size = fs;
   S.common.length = fs * 3;
   S.common.width = Math.max(2, C.pyround(fs / 7));
@@ -659,7 +665,7 @@ async function renderExport(pageIdx) {
     g.drawImage(base.raster, 0, 0, plan.outW, plan.outH);
   }
   for (const a of S.pages[pageIdx] || []) {
-    if (C.isPlaced(a)) drawAnnotation(g, C.scaleAnn(a, plan.scale, plan.ox, plan.oy));
+    if (C.isPlaced(a)) drawAnnotation(g, C.scaleAnn(a, plan.scale, plan.ox, plan.oy, plan.scale * annotK(base)));
   }
   const blob = await new Promise((res) => c.toBlob(res, "image/png"));
   if (!blob) throw new Error("画像を作れませんでした(大きすぎる可能性があります。dpiを下げてください)");
@@ -867,7 +873,7 @@ function localPt(e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 const toImg = (pt) => [(pt.x - S.view.tx) / S.view.z, (pt.y - S.view.ty) / S.view.z];
-const hit = (ix, iy, skip = false) => C.hitTest(anns(), ix, iy, S.view.z, S.sel, S.selArrow, skip, S.touch);
+const hit = (ix, iy, skip = false) => C.hitTest(anns(), ix, iy, S.view.z, S.sel, S.selArrow, skip, S.touch, annotK());
 
 function clearLongPress() {
   if (S.lp) { clearTimeout(S.lp.timer); S.lp = null; }
@@ -996,9 +1002,9 @@ function onMove(e) {
     d.active = true;
     if (!d.pushed) { pushUndo(); d.pushed = true; }
     // 先端の●をつかんだときは、●が指(マウス)に付いてくる(長さも変わる)。軸をつかんだとき・Shiftを押しているときは、長さを保つ
-    C.aim(a, arrow, ix, iy, d.mode === "shaft" || e.shiftKey);
+    C.aim(a, arrow, ix, iy, d.mode === "shaft" || e.shiftKey, annotK());
   } else if (d.mode === "new") {
-    if (screenDist >= 8) C.aim(a, a, ix, iy, a.common);
+    if (screenDist >= 8) C.aim(a, a, ix, iy, a.common, annotK());
   }
   requestDraw();
 }
