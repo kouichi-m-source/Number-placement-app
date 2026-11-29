@@ -52,8 +52,7 @@ input[type=number], input[type=text], select {
 @media (pointer: coarse) { #tbl th, #tbl td { height: 38px; } }
 #tbl thead th { position: sticky; top: 0; z-index: 3; background: #ececf0; font-weight: 600; height: 40px; line-height: 1.1; }
 #tbl .fix1 { position: sticky; left: 0; z-index: 2; }
-#tbl .fix2 { position: sticky; left: 46px; z-index: 2; }
-#tbl thead .fix1, #tbl thead .fix2 { z-index: 4; }
+#tbl thead .fix1 { z-index: 4; }
 #tbl tr.unplaced td { color: #888; }
 #tbl tr.dup td { background: #fff0b3; }
 #tbl tr.child td { color: #555; background: #f6f6f8; }
@@ -115,5 +114,25 @@ input[type=number], input[type=text], select {
 .rinfo { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .rname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rcnt { font-size: 12px; color: #666; }
+
+/* 撮影ボタン(撮影モードのとき、右下に固定。表の表示・非表示に関係なく同じ位置) */
+#btnShutter { position: fixed; right: 18px; bottom: 46px; z-index: 40; min-width: 140px; height: 80px; padding: 0 22px; font: inherit; font-size: 22px; font-weight: 700; color: #fff;
+  background: linear-gradient(#4a93e6, #2f7fd8); border: 2px solid #1f5fa8; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.35); touch-action: manipulation; }
+#btnShutter:active { transform: translateY(1px); filter: brightness(.92); }
+
+/* 使い方・写真の一覧 */
+.help { max-height: 62vh; overflow-y: auto; margin: 0 0 12px; padding-right: 4px; line-height: 1.6; font-size: 14px; -webkit-overflow-scrolling: touch; }
+.help h4 { margin: 12px 0 4px; font-size: 15px; color: #1f5fa8; }
+.help h4:first-child { margin-top: 0; }
+.help ul { margin: 0; padding-left: 20px; }
+.help li { margin: 2px 0; }
+.help .note { color: #666; font-size: 13px; }
+.plist { max-height: 56vh; overflow-y: auto; border: 1px solid #d0d0d6; border-radius: 8px; margin: 0 0 12px; -webkit-overflow-scrolling: touch; }
+.prow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #e6e6ea; background: #fff; }
+.prow:last-child { border-bottom: 0; }
+.pth { flex: 0 0 64px; height: 64px; background: #eee; border: 1px solid #d8d8de; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.pth img { max-width: 62px; max-height: 62px; }
+.pname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.pempty { padding: 18px; text-align: center; color: #666; }
 
 [hidden] { display: none !important; }

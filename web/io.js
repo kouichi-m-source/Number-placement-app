@@ -44,7 +44,51 @@ export async function idbGet(key) {
   });
 }
 
+/** キーの先頭が prefix の値を、すべて返す(写真の一覧用) */
+export async function idbList(prefix) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const out = [];
+    const tx = db.transaction(STORE, "readonly");
+    const rq = tx.objectStore(STORE).openCursor();
+    rq.onsuccess = () => {
+      const c = rq.result;
+      if (!c) { db.close(); resolve(out); return; }
+      if (typeof c.key === "string" && c.key.startsWith(prefix)) out.push(c.value);
+      c.continue();
+    };
+    rq.onerror = () => { db.close(); reject(rq.error); };
+  });
+}
+export async function idbDelete(key) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(key);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+
 // ----------------------------------------------------------- 保存・共有 ---
+/** Blob/File を Base64 の文字列にする(.annot に図面を含めるため) */
+export function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(r.error || new Error("図面を読み取れませんでした"));
+    r.onload = () => { const s = String(r.result); resolve(s.slice(s.indexOf(",") + 1)); };
+    r.readAsDataURL(blob);
+  });
+}
+
+/** Base64 の文字列から File を作る */
+export function base64ToFile(b64, name, type = "") {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type });
+}
+
 export function isTouchDevice() {
   return navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches;
 }
