@@ -2,25 +2,43 @@
 
 <img src="assets/icon.png" width="96" align="right" alt="番号配置アプリのアイコン">
 
-図面(PDF・画像)の上に、〇付きの通し番号と矢印を配置するデスクトップアプリです(Python / Tkinter)。
+図面(PDF・画像)の上に、〇付きの通し番号と矢印を配置するアプリです。
 配置した注記は編集可能なまま保存でき、必要なときだけ画像(PNG)として書き出せます。
 
-Windows 用のアプリ(exe)のほかに、**iPad・Android・パソコンのブラウザで使える Web版**があります。
+**基本は Web版をおすすめします**(iPad・Android・Windows・Mac のブラウザで使え、インストール不要、更新も自動です)。
+Windows 用のアプリ(exe)もありますが、新しい機能は Web版を中心に追加しています。
 2つは同じ編集ファイル(`.annot`)を読み書きできるので、Win版で付けた注記を iPad で直す、またはその逆ができます。
 
-## どちらを使う?
+## まずは Web版を開く
 
-| | exe版(Windows) | Web版(ブラウザ) |
+**<https://kouichi-m-source.github.io/Number-placement-app/>**
+
+アドレスを入力せずに開くには、スマホ・iPad のカメラで下のQRコードを読み取ってください。
+
+<p align="center"><a href="https://kouichi-m-source.github.io/Number-placement-app/"><img src="assets/qr-web.png" alt="Web版のQRコード" width="180"></a></p>
+
+- **iPad**: Safari で開き、共有ボタン → **「ホーム画面に追加」** を選ぶと、アプリのように全画面で使えます(一度開けば、オフラインでも使えます)
+- **Android**: Chrome で開き、メニュー(︙)→ **「アプリをインストール」または「ホーム画面に追加」**
+- **Windows / Mac のパソコン**: Chrome や Edge で開くだけで使えます(アドレスバーの「インストール」で、アプリのように起動もできます)。**Chrome・Edge では、初回に保存先を選び、2回目からは同じ `.annot` に上書き保存できます**
+- 画面の右上の **「使い方」** ボタンに、手順の説明があります
+
+## Web版とexe版のちがい
+
+| | Web版(おすすめ) | exe版(Windows) |
 | --- | --- | --- |
-| 向いている端末 | Windows のパソコン | iPad・Androidタブレット/スマホ・Windows/Mac のパソコン |
-| 入れ方 | exe をダウンロードして実行(Python不要) | URL を開くだけ(インストール不要。ホーム画面に追加するとアプリのように使えます) |
-| 操作 | マウス | 指・ペン・マウス |
-| 図面・編集ファイルの置き場所 | パソコンのフォルダ(編集ファイルに図面の場所を記録) | 端末のファイル(図面は編集ファイルと一緒に選んで開く) |
-| 大きな図面 | そのまま扱える | 端末の上限に合わせて、表示用の画像だけ縮小(座標は元のまま) |
-| PNG書き出し | 保存先を選ぶ | ダウンロード / 共有(iPad は「写真に保存」も可) |
+| 向いている端末 | iPad・Androidタブレット/スマホ・Windows/Mac のパソコン | Windows のパソコン |
+| 入れ方 | URL を開くだけ(ホーム画面に追加するとアプリのように使えます) | exe をダウンロードして実行(Python不要) |
+| 更新 | 自動(開き直すと新しくなります) | 新しいexeをダウンロード |
+| 操作 | 指・ペン・マウス | マウス |
+| 撮影モード(番号ごとの写真) | **あり** | なし |
+| 保存 | Chrome・Edge は上書き保存。iPad(Safari)はダウンロード | 保存先を選ぶ・上書き保存 |
+| 大きな図面 | 端末の上限に合わせて、表示用の画像だけ縮小(座標は元のまま) | そのまま扱える |
+| PNG書き出し | ダウンロード / 共有(iPad は「写真に保存」も可) | 保存先を選ぶ |
 
-どちらも、図面の追加・ページの入れ替え・表の表示切り替えができ、**同じ編集ファイル(`.annot`)を読み書き**できます。
+どちらも、図面の追加・ページの入れ替え・表の表示切り替えができ、**使っている図面も入った同じ編集ファイル(`.annot`)を読み書き**できます。
 編集ファイルは version 3 の形式です(version 2 以前の古い編集ファイルは読み込めません。詳しくは [docs/FORMAT.md](docs/FORMAT.md))。
+
+**exe版を選ぶのは、次のようなときです**: 大きな図面をそのまま扱いたいとき、ブラウザを使えない環境のとき。
 
 ## 主な機能
 
@@ -63,45 +81,8 @@ Windows 用のアプリ(exe)のほかに、**iPad・Android・パソコンのブ
 - **保存**: 編集用ファイル(`.annot`、JSON形式)に保存します。**使っている図面も一緒に入る**ので、`.annot` 1つで開き直せます。
 - **書き出し**: PNG(用紙設定つき)。全ページをまとめて出すこともできます。
 
-## ダウンロード(exe版・Windows)
+## Web版の使い方
 
-Python のインストールなしで使えます。
-
-**[最新版をダウンロード(number-placement-app.exe)](https://github.com/kouichi-m-source/Number-placement-app/releases/latest/download/number-placement-app.exe)**
-/ [リリース一覧](https://github.com/kouichi-m-source/Number-placement-app/releases)
-
-初めて起動するときに、Windows の警告画面(「WindowsによってPCが保護されました」)が出ることがあります。
-その場合は「詳細情報」→「実行」をクリックしてください(コード署名をしていないため表示されます)。
-
-## Web版(iPad・ブラウザ)
-
-`web/` フォルダの中身が、そのままWebアプリです(GitHub Pages で公開します)。
-
-- **Web版を開く: <https://kouichi-m-source.github.io/Number-placement-app/>**
-- アドレスを入力せずに開くには、スマホ・iPad のカメラで下のQRコードを読み取ってください
-
-<p align="center"><a href="https://kouichi-m-source.github.io/Number-placement-app/"><img src="assets/qr-web.png" alt="Web版のQRコード" width="180"></a></p>
-
-- **iPad**: Safari で開き、共有ボタン → **「ホーム画面に追加」** を選ぶと、アプリのように全画面で使えます(一度開けば、オフラインでも使えます)
-- **Android**: Chrome で開き、メニュー(︙)→ **「アプリをインストール」または「ホーム画面に追加」**
-- **Windows / Mac のパソコン**: Chrome や Edge で開くだけで使えます(アドレスバーの「インストール」で、アプリのように起動もできます)。Windows にはexe版もあります
-- 動作確認は、パソコンの Chrome と iPad(Safari)を想定しています。Android は同じ仕組みで動く見込みですが、実機での確認はまだです
-- 縦持ち・横持ちのどちらでも使えます(縦持ちは図面が上、表が下に並びます。境界をドラッグして高さを変えられます)
-
-### 公開のしかた(初回だけ)
-
-1. GitHub のリポジトリで **Settings → Pages → Build and deployment → Source** を **「GitHub Actions」** にする
-2. `main` に `web/` の変更が入ると、自動で公開されます(`.github/workflows/pages.yml`)。手動で公開するときは、**Actions → Deploy web app → Run workflow**
-
-### exe版とWeb版の更新のしかた
-
-| | 何をするか |
-| --- | --- |
-| Web版 | 変更を `main` に取り込む(マージする)だけ。**リリースは不要**です。自動で公開し直され、ブラウザで開き直すと(ホーム画面のアプリは一度閉じて開き直すと)新しくなります |
-| exe版 | 変更を `main` に取り込んだあと、GitHub の画面で**新しいリリースを作る**(タグ `V1.0.x`)。exe が自動でビルドされて添付されます |
-| 両方 | 変更を `main` に取り込む → Web版は自動で公開、続けてリリースを作ると exe版も更新、の順 |
-
-### Web版の操作
 
 | 操作 | 内容 |
 | --- | --- |
@@ -135,6 +116,16 @@ node --test web/tests/core.test.mjs            # Win版の計算結果との照�
 
 ファイル構成と、編集ファイルの仕様は [`docs/FORMAT.md`](docs/FORMAT.md) を見てください。
 `samples/` に、動作確認用の架空の図面(`sample.png`)と編集ファイル(`sample.annot`)があります。
+
+## exe版(Windows)のダウンロード
+
+Python のインストールなしで使えます。
+
+**[最新版をダウンロード(number-placement-app.exe)](https://github.com/kouichi-m-source/Number-placement-app/releases/latest/download/number-placement-app.exe)**
+/ [リリース一覧](https://github.com/kouichi-m-source/Number-placement-app/releases)
+
+初めて起動するときに、Windows の警告画面(「WindowsによってPCが保護されました」)が出ることがあります。
+その場合は「詳細情報」→「実行」をクリックしてください(コード署名をしていないため表示されます)。
 
 ## 使い方(Win版)
 
@@ -191,6 +182,19 @@ Windows では `zumen_annot.pyw` をダブルクリックでも起動できま�
 - 図面データや `.annot` を誤って公開しないよう、`.gitignore` で `*.annot` と `*.pdf` を除外しています
 
 ## 開発者向け
+
+### Web版の公開のしかた(初回だけ)
+
+1. GitHub のリポジトリで **Settings → Pages → Build and deployment → Source** を **「GitHub Actions」** にする
+2. `main` に `web/` の変更が入ると、自動で公開されます(`.github/workflows/pages.yml`)。手動で公開するときは、**Actions → Deploy web app → Run workflow**
+
+### exe版とWeb版の更新のしかた
+
+| | 何をするか |
+| --- | --- |
+| Web版 | 変更を `main` に取り込む(マージする)だけ。**リリースは不要**です。自動で公開し直され、ブラウザで開き直すと(ホーム画面のアプリは一度閉じて開き直すと)新しくなります |
+| exe版 | 変更を `main` に取り込んだあと、GitHub の画面で**新しいリリースを作る**(タグ `V1.0.x`)。exe が自動でビルドされて添付されます |
+| 両方 | 変更を `main` に取り込む → Web版は自動で公開、続けてリリースを作ると exe版も更新、の順 |
 
 ### exe版のビルド
 
