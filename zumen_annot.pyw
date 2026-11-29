@@ -68,6 +68,7 @@ NO_PAPER = "図面サイズのまま"
 PAPERS = {"A4": (210, 297), "A3": (297, 420), "B4": (257, 364), "B5": (182, 257)}
 ORIENTS = ["自動", "縦", "横"]
 MARGINS = ["0", "5", "10", "15", "20"]
+ANNOT_REF_DPI = 200  # 注記の大きさ(文字・矢印)は、200dpiの用紙ピクセルで持つ
 DPIS = ["150", "200", "300"]
 
 # 注記一覧(表)の列: (id, 見出し, 幅)
@@ -479,15 +480,24 @@ def arrow_shapes(a, g):
     return out
 
 
-def scale_ann(a, s, ox=0.0, oy=0.0):
-    """用紙書き出し用: 注記を倍率s・オフセット(ox,oy)で拡縮した複製を返す。"""
+def size_scaled(a, k):
+    """位置はそのまま、大きさ(文字・矢印の長さ・太さ)だけをk倍した複製を返す。
+    kは「用紙の上での大きさ」→「画像ピクセル」への換算率(Web版の sizeScaled と同じ)。"""
+    if k == 1:
+        return a
     b = dict(a)
+    b["font_size"] = a["font_size"] * k
+    b["length"] = a["length"] * k
+    b["width"] = a["width"] * k
+    b["extra"] = [{**e, "length": e["length"] * k, "width": e["width"] * k} for e in a.get("extra", [])]
+    return b
+
+
+def scale_ann(a, s, ox=0.0, oy=0.0, size_mul=None):
+    """用紙書き出し用: 注記を倍率s・オフセット(ox,oy)で拡縮した複製を返す。size_mul=大きさの倍率(省略時はs)。"""
+    b = dict(size_scaled(a, s if size_mul is None else size_mul))
     b["x"] = a["x"] * s + ox
     b["y"] = a["y"] * s + oy
-    b["font_size"] = a["font_size"] * s
-    b["length"] = a["length"] * s
-    b["width"] = a["width"] * s
-    b["extra"] = [{**e, "length": e["length"] * s, "width": e["width"] * s} for e in a.get("extra", [])]
     return b
 
 
@@ -670,8 +680,8 @@ class App:
         self.place_mode.trace_add("write", lambda *a: self.remove_ghost() if not self.place_mode.get() else None)
         self.v_page = tk.StringVar(value="- / -")
         self.v_status = tk.StringVar(value="図面か編集ファイルを開いてください(ファイル > 開く)")
-        self.v_paper = tk.StringVar(value=NO_PAPER)
-        self.v_orient = tk.StringVar(value="自動")
+        self.v_paper = tk.StringVar(value="A4")
+        self.v_orient = tk.StringVar(value="横")
         self.v_margin = tk.StringVar(value="10")
         self.v_dpi = tk.StringVar(value="200")
 
@@ -1362,7 +1372,8 @@ class App:
 
     def auto_defaults(self):
         base = self.get_base(0)
-        fs = int(min(80, max(16, base.width / 80)))
+        # 用紙があるときは「用紙の上での大きさ」で図面によらず一定。用紙なしのときは図面の大きさから決める
+        fs = 36 if self.v_paper.get() in PAPERS else int(min(80, max(16, base.width / 80)))
         self.common["font_size"] = float(fs)
         self.common["length"] = float(fs * 3)
         self.common["width"] = float(max(2, round(fs / 7)))
@@ -1407,7 +1418,7 @@ class App:
         self.set_zoom(self.fit_zoom())
 
     # ---- 用紙 -----------------------------------------------------------
-    def paper_layout(self, bw, bh):
+    def paper_layout(self, bw, bh, dpi_override=None):
         """用紙設定が有効なら、図面(bw×bh px)を用紙へ収める配置を返す。無効ならNone。
         s=図面の拡縮倍率, ox/oy=用紙上での図面左上位置(用紙px)。"""
         name = self.v_paper.get()
@@ -1423,6 +1434,8 @@ class App:
             mm = float(self.v_margin.get())
         except ValueError:
             dpi, mm = 200, 10.0
+        if dpi_override is not None:
+            dpi = dpi_override
         pw, ph = round(wmm / 25.4 * dpi), round(hmm / 25.4 * dpi)
         m = round(mm / 25.4 * dpi)
         s = min(max(1, pw - 2 * m) / bw, max(1, ph - 2 * m) / bh)
@@ -1436,6 +1449,16 @@ class App:
         paper = (-ox / s, -oy / s, (lay["pw"] - ox) / s, (lay["ph"] - oy) / s)
         area = ((m - ox) / s, (m - oy) / s, (lay["pw"] - m - ox) / s, (lay["ph"] - m - oy) / s)
         return paper, area
+
+    def annot_k(self, bw=None, bh=None):
+        """注記の大きさ(用紙の上での大きさ=200dpiの用紙ピクセル)→画像ピクセルの換算率。用紙なしなら1。
+        用紙の余白・dpiを変えても、用紙の上での大きさは変わらない(200dpi基準で固定)。"""
+        if bw is None:
+            if self.base_img is None:
+                return 1
+            bw, bh = self.base_img.width, self.base_img.height
+        lay = self.paper_layout(bw, bh, ANNOT_REF_DPI)
+        return 1 / lay["s"] if lay else 1
 
     def content_rect(self):
         w, h = self.base_img.width, self.base_img.height
@@ -1467,7 +1490,7 @@ class App:
         paper.paste(scaled.convert("RGBA"), (lay["ox"], lay["oy"]))
         for a in anns:
             if is_placed(a):
-                paste_annotation(paper, scale_ann(a, s, lay["ox"], lay["oy"]))
+                paste_annotation(paper, scale_ann(a, s, lay["ox"], lay["oy"], s * self.annot_k(base_img.width, base_img.height)))
         return paper.convert("RGB"), lay["dpi"]
 
     def zoom_by(self, f):
@@ -1521,9 +1544,11 @@ class App:
         if self.base_img is None:
             return
         z = self.zoom
+        K = self.annot_k()
         for i, a in enumerate(self.anns()):
             if not is_placed(a):
                 continue
+            a = size_scaled(a, K)
             g = geometry(a)
             shapes = arrow_shapes(a, g)
             for k, col, sh in shapes:
@@ -1556,9 +1581,11 @@ class App:
         優先順位: ①選んでいる矢印の先端● ②選んでいる注記のほかの矢印の先端● ③選んでいる矢印の軸
                   ④選んでいる注記の〇 ⑤ほかの注記の〇(手前のもの) ⑥ほかの矢印(クリック位置にいちばん近いもの)
         skip_sel=True(Alt+クリック)は、選んでいる矢印・〇を除いて探すので、重なっている次の候補を選べる。"""
-        lst = self.anns()
+        K = self.annot_k()
+        lst = [size_scaled(a, K) for a in self.anns()]
         tol = 6 / self.zoom
         sa = self.cur_ann()
+        sa = size_scaled(sa, K) if sa is not None else None
         sel_ok = sa is not None and is_placed(sa) and not skip_sel
 
         def in_circle(g):
@@ -1708,7 +1735,7 @@ class App:
         if self.hit_test(ix, iy):  # 既存の注記の上では、通常のカーソルに戻す(選択・移動ができる)
             self.remove_ghost()
             return
-        a = self.ghost_ann(ix, iy)
+        a = size_scaled(self.ghost_ann(ix, iy), self.annot_k())
         c, z = self.canvas, self.zoom
         c.delete("ghost")
         g = geometry(a)
@@ -1723,8 +1750,10 @@ class App:
         c.configure(cursor="none")
 
     def aim(self, ann, arrow, ix, iy, keep_len=False):
-        """矢印arrow(1本目ならann自身、2本目以降ならann["extra"]の要素)を、(ix,iy)の向きにする"""
-        g = geometry({**ann, "arrow": False, "extra": []})
+        """矢印arrow(1本目ならann自身、2本目以降ならann["extra"]の要素)を、(ix,iy)の向きにする。
+        長さは「用紙の上での長さ」(画像上の長さ÷換算率)で入る。"""
+        K = self.annot_k()
+        g = geometry(size_scaled({**ann, "arrow": False, "extra": []}, K))
         dx, dy = ix - ann["x"], iy - ann["y"]
         if arrow is ann:
             ann["arrow"] = True
@@ -1732,7 +1761,7 @@ class App:
         if not keep_len:
             dist = math.hypot(dx, dy) or 1.0
             edge = ellipse_dist(g["rx"] + g["ring"] / 2, g["ry"] + g["ring"] / 2, dx / dist, dy / dist)
-            arrow["length"] = max(5.0, dist - edge)
+            arrow["length"] = max(5.0, (dist - edge) / K)
 
     def on_motion(self, e):
         d = self.drag

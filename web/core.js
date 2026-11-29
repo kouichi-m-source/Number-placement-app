@@ -405,14 +405,21 @@ export function arrowShapes(a, g) {
 }
 
 /** 用紙書き出し用: 注記を倍率s・オフセット(ox,oy)で拡縮した複製 */
-export function scaleAnn(a, s, ox = 0.0, oy = 0.0) {
-  const b = { ...a };
+export function scaleAnn(a, s, ox = 0.0, oy = 0.0, sizeMul = s) {
+  const b = { ...sizeScaled(a, sizeMul) };
   b.x = a.x * s + ox;
   b.y = a.y * s + oy;
-  b.font_size = a.font_size * s;
-  b.length = a.length * s;
-  b.width = a.width * s;
-  b.extra = (a.extra || []).map((e) => ({ ...e, length: e.length * s, width: e.width * s }));
+  return b;
+}
+
+/** 位置はそのまま、大きさ(文字・矢印の長さ・太さ)だけを k 倍した複製。k は「用紙の上での大きさ」→「画像ピクセル」への換算 */
+export function sizeScaled(a, k) {
+  if (k === 1) return a;
+  const b = { ...a };
+  b.font_size = a.font_size * k;
+  b.length = a.length * k;
+  b.width = a.width * k;
+  b.extra = (a.extra || []).map((e) => ({ ...e, length: e.length * k, width: e.width * k }));
   return b;
 }
 
@@ -432,7 +439,8 @@ export function distPointSeg(px, py, seg) {
  *           ④選んでいる注記の〇 ⑤ほかの注記の〇(手前のもの) ⑥ほかの矢印(クリック位置にいちばん近いもの)
  * skipSel=true(Alt+クリック)は、選んでいる矢印・〇を除いて探す。touch=true は指・ペン用に当たり判定を広げる。
  */
-export function hitTest(lst, ix, iy, zoom, sel, selArrow, skipSel = false, touch = false) {
+export function hitTest(lst, ix, iy, zoom, sel, selArrow, skipSel = false, touch = false, k = 1) {
+  if (k !== 1) lst = lst.map((a) => sizeScaled(a, k));
   const tol = (touch ? 14 : 6) / zoom;
   const tipR = (touch ? 24 : 10) / zoom;
   const sa = sel != null && sel >= 0 && sel < lst.length ? lst[sel] : null;
@@ -476,15 +484,15 @@ export function hitTest(lst, ix, iy, zoom, sel, selArrow, skipSel = false, touch
 }
 
 /** 矢印(1本目なら注記自身、2本目以降なら extra の要素)を (ix,iy) の向きにする */
-export function aim(ann, arrow, ix, iy, keepLen = false) {
-  const g = geometry({ ...ann, arrow: false, extra: [] });
+export function aim(ann, arrow, ix, iy, keepLen = false, k = 1) {
+  const g = geometry(sizeScaled({ ...ann, arrow: false, extra: [] }, k));
   const dx = ix - ann.x, dy = iy - ann.y;
   if (arrow === ann) ann.arrow = true;
   arrow.angle = (((Math.atan2(-dy, dx) * 180) / Math.PI) % 360 + 360) % 360;
   if (!keepLen) {
     const dist = Math.hypot(dx, dy) || 1.0;
     const edge = ellipseDist(g.rx + g.ring / 2, g.ry + g.ring / 2, dx / dist, dy / dist);
-    arrow.length = Math.max(5.0, dist - edge);
+    arrow.length = Math.max(5.0, (dist - edge) / k);
   }
 }
 
@@ -525,6 +533,17 @@ export function contentRect(w, h, paper) {
   if (!lay) return [0, 0, w, h];
   const p = paperRects(lay).paper;
   return [Math.min(0, p[0]), Math.min(0, p[1]), Math.max(w, p[2]), Math.max(h, p[3])];
+}
+
+/**
+ * 注記の大きさ(文字・矢印の長さと太さ)は「用紙の上での大きさ(200dpi の用紙ピクセル)」で持つ。
+ * 画像ピクセルへの換算率 k を返す(用紙なしのときは 1 = 画像ピクセルのまま)。
+ * 用紙の余白・dpi を変えても、用紙の上での大きさは変わらない(200dpi 基準で固定)。
+ */
+export const ANNOT_REF_DPI = 200;
+export function annotK(bw, bh, paper) {
+  const lay = paperLayout(bw, bh, paper, ANNOT_REF_DPI);
+  return lay ? 1 / lay.s : 1;
 }
 
 /** 書き出しの計画。大きすぎる場合は解像度(dpi または倍率)を下げて、上限に収める。 */

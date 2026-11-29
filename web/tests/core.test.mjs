@@ -168,3 +168,35 @@ test("page_order の検査: 範囲外や形の違うものは捨て、使えな�
   assert.deepEqual(C.validPageOrder([[0, 0], [1, 1], [1, 5], [2, 0], "x", [0]], [1, 2]), [[0, 0], [1, 1]]);
   assert.deepEqual(C.validPageOrder([["0", "0"]], [1]), [[0, 0]]);
 });
+
+test("annotK: 用紙の上での大きさは、図面の大きさ・余白・dpiによらず同じ", () => {
+  const paper = { size: "A4", orient: "横", margin: "10", dpi: "200" };
+  for (const [w, h] of [[1000, 700], [4000, 2800], [700, 1000]]) {
+    const k = C.annotK(w, h, paper);
+    const lay = C.paperLayout(w, h, paper); // 200dpi
+    assert.ok(Math.abs(k * lay.s - 1) < 1e-9);
+    // 余白・dpiを変えても、用紙の上での大きさ(k × そのときの拡縮率 × (200/dpi))は変わらない
+    const p2 = { ...paper, margin: "20", dpi: "300" };
+    const lay2 = C.paperLayout(w, h, p2, 200);
+    assert.ok(Math.abs(C.annotK(w, h, p2) * lay2.s - 1) < 1e-9); // 余白を変えても、用紙の上での大きさは同じ
+  }
+  assert.equal(C.annotK(1000, 700, { ...paper, size: C.NO_PAPER }), 1);
+});
+
+test("sizeScaled / scaleAnn / aim / hitTest の k 対応", () => {
+  const a = { num: "1", x: 100, y: 100, font_size: 28, length: 80, width: 4, angle: 0, arrow: true, extra: [{ angle: 90, length: 50, width: 3 }] };
+  const b = C.sizeScaled(a, 2);
+  assert.equal(b.font_size, 56); assert.equal(b.length, 160); assert.equal(b.extra[0].length, 100); assert.equal(b.x, 100);
+  assert.equal(C.sizeScaled(a, 1), a);
+  const c = C.scaleAnn(a, 0.5, 10, 20, 0.5 * 2);
+  assert.equal(c.x, 60); assert.equal(c.font_size, 28);
+  // aim: 先端を (300,100) にすると、長さは画像ピクセルの距離を k で割った値(用紙の上での長さ)で入る
+  const d = { ...a, extra: [] };
+  C.aim(d, d, 300, 100, false, 2);
+  const g = C.geometry(C.sizeScaled({ ...d, arrow: false }, 2));
+  assert.ok(Math.abs(d.length * 2 + g.rx + g.ring / 2 - 200) < 1e-6);
+  // hitTest: k=2 なら〇の半径も2倍で判定
+  const near = 100 + C.circleRadii(C.sizeScaled(a, 2))[0] - 2;
+  assert.equal(C.hitTest([{ ...a, arrow: false, extra: [] }], near, 100, 1, null, 0, false, false, 2)?.part, "circle");
+  assert.equal(C.hitTest([{ ...a, arrow: false, extra: [] }], near, 100, 1, null, 0, false, false, 1), null);
+});
