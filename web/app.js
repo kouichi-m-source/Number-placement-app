@@ -18,7 +18,7 @@ const S = {
   view: { z: 1, tx: 0, ty: 0 },
   annotName: null, dirty: false, undo: [], redo: [],
   paper: { size: "A4", orient: "横", margin: "10", dpi: "200" },
-  sortMode: 0, placeMode: true,
+  sortMode: 0, placeMode: true, shootMode: false, shootNum: null,
   pend: { font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
   drag: null, pointers: new Map(), gesture: null, ghost: null, lastTap: null, lp: null, menuAt: 0,
   touch: false, editing: null, rowLP: null, savedBackup: false,
@@ -43,12 +43,13 @@ function status(msg) {
 }
 
 // -------------------------------------------------- ダイアログ・メニュー ---
-function modal({ title = "", message = "", buttons, row = false }) {
+function modal({ title = "", message = "", body = null, buttons, row = false }) {
   return new Promise((resolve) => {
     const back = $("#modalBack"), box = $("#modal");
     box.innerHTML = "";
     if (title) { const h = document.createElement("h3"); h.textContent = title; box.appendChild(h); }
     if (message) { const p = document.createElement("p"); p.textContent = message; box.appendChild(p); }
+    if (body) box.appendChild(body);
     const wrap = document.createElement("div");
     wrap.className = "btns" + (row ? " row" : "");
     for (const b of buttons) {
@@ -498,10 +499,21 @@ function annotData() {
   });
 }
 
+/** 保存用: 使っている図面そのもの(Base64)も含める。これ1つで、図面を探さずに開き直せる */
+async function annotDataWithDrawings() {
+  const { sources } = layoutForSave();
+  const data = annotData();
+  for (let i = 0; i < sources.length; i++) data.sources[i].data = await IO.blobToBase64(sources[i].blob);
+  return data;
+}
+
 async function saveAnnot() {
   if (!S.base) { await alertBox("先に図面を開いてください。"); return false; }
   const name = S.annotName || IO.stemOf(firstName()) + ".annot";
-  const blob = new Blob([JSON.stringify(annotData(), null, 1)], { type: "application/octet-stream" });
+  status("保存中…");
+  let data;
+  try { data = await annotDataWithDrawings(); } catch (e) { await alertBox("保存できませんでした。\n" + (e && e.message ? e.message : e)); return false; }
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/octet-stream" });
   IO.download(blob, name);
   S.annotName = name;
   setDirty(false);
@@ -518,9 +530,18 @@ async function openAnnotFiles(files) {
     if (!C.isCurrentFormat(data)) throw new Error("古い形式(version 2 以前)の編集ファイルは読み込めません");
   } catch (e) { await alertBox("読み込めませんでした。\n" + e.message); return; }
   const infos = data.sources;
-  const pool = files.filter((f) => f !== annotFile && isDrawingFile(f));
-  const picked = await resolveSources(infos, pool);
-  if (!picked) return;
+  // 図面を含む編集ファイルは、含まれている図面をそのまま使う。含まれていないものだけ、選ばれたファイルから探す
+  const picked = infos.map((si) => {
+    if (!si || typeof si.data !== "string") return null;
+    try { return IO.base64ToFile(si.data, wantName(si) || "drawing", si.type === "pdf" ? "application/pdf" : ""); } catch (e) { return null; }
+  });
+  const need = picked.map((f, i) => (f ? -1 : i)).filter((i) => i >= 0);
+  if (need.length) {
+    const pool = files.filter((f) => f !== annotFile && isDrawingFile(f));
+    const got = await resolveSources(need.map((i) => infos[i]), pool);
+    if (!got) return;
+    need.forEach((i, j) => { picked[i] = got[j]; });
+  }
   status("読み込み中…");
   let srcs;
   try { srcs = await readSources(picked); } catch (e) { await alertBox("図面を開けませんでした。\n" + (e && e.message ? e.message : e)); return; }
@@ -531,7 +552,7 @@ async function openAnnotFiles(files) {
   await goPage(parseInt(data.current_page, 10) || 0);
   setDirty(false);
   saveBlobBackup();
-  const renamed = picked.map((f, i) => [wantName(infos[i]), f.name]).filter(([w, n]) => w && w !== n);
+  const renamed = picked.map((f, i) => [wantName(infos[i]), f.name]).filter(([w, n], i) => w && w !== n && typeof infos[i].data !== "string");
   if (renamed.length) status(`※編集ファイルの元の図面は「${renamed[0][0]}」ですが、「${renamed[0][1]}」を使っています`);
 }
 
@@ -1100,7 +1121,7 @@ function refreshTable() {
   const total = cols.reduce((s, c) => s + c[3], 0);
   let html = `<colgroup>${cols.map((c) => `<col style="width:${c[3]}px">`).join("")}</colgroup><thead><tr>`;
   cols.forEach((c, i) => {
-    const cls = i === 0 ? "fix1" : i === 1 ? "fix2" : "";
+    const cls = i === 0 ? "fix1" : "";
     if (c[0] === "num") html += `<th class="${cls}"><button class="sortbtn" id="sortBtn">番号<br>${SORT_MARK[S.sortMode]}</button></th>`;
     else html += `<th class="${cls}">${c[1]}${c[2] ? "<br>" + c[2] : ""}</th>`;
   });
@@ -1128,7 +1149,7 @@ function esc(s) {
 function rowHtml(iid, vals, cls) {
   let h = `<tr data-iid="${iid}" class="${cls}">`;
   C.TREE_COLS.forEach((c, i) => {
-    const fix = i === 0 ? "fix1" : i === 1 ? "fix2" : "";
+    const fix = i === 0 ? "fix1" : "";
     h += `<td data-c="${c[0]}" class="${fix}">${esc(vals[i])}</td>`;
   });
   return h + "</tr>";
@@ -1518,26 +1539,156 @@ function reorderPages() {
 }
 
 // ----------------------------------------------------------- ボタン類 ---
-function editMenuItems() {
-  return [
-    { label: "ページの入れ替え…", action: reorderPages, disabled: !S.base || pageCount() < 2 },
-  ];
-}
-function exportMenuItems() {
+/** 「メニュー」の中身: 開く・追加・保存(ボタンと同じ)/ 書き出し / 新規配置 / ページの入れ替え / 写真を確認 */
+function menuItems() {
   const touch = IO.isTouchDevice();
-  const items = [];
-  if (touch) items.push({ label: "PNG書き出し(共有・写真に保存)", action: () => exportPng(true) });
-  items.push({ label: touch ? "PNG書き出し(ファイルとして保存)" : "PNG書き出し(表示中のページ)", action: () => exportPng(false) });
-  items.push({ label: "全ページをZIPで書き出し", action: exportAll });
+  const noBase = !S.base;
+  const items = [
+    { label: "開く…", action: () => openFiles() },
+    { label: "追加…(図面を最後に足す)", action: () => addFiles() },
+    { label: "保存(編集ファイル .annot)", action: () => saveAnnot() },
+    "-",
+  ];
+  if (touch) items.push({ label: "PNG書き出し(共有・写真に保存)", action: () => exportPng(true), disabled: noBase });
+  items.push({ label: touch ? "PNG書き出し(ファイルとして保存)" : "PNG書き出し(表示中のページ)", action: () => exportPng(false), disabled: noBase });
+  items.push({ label: "全ページをZIPで書き出し", action: exportAll, disabled: noBase });
+  items.push("-");
+  items.push({ label: S.placeMode ? "新規配置: ON(タップでOFFにする)" : "新規配置: OFF(タップでONにする)", action: () => setPlaceMode(!S.placeMode) });
+  items.push({ label: "ページの入れ替え…", action: reorderPages, disabled: noBase || pageCount() < 2 });
+  items.push("-");
+  items.push({ label: "写真を確認…", action: showPhotos });
   return items;
 }
 
-function setPlaceMode(v) {
+function setPlaceMode(v, quiet = false) {
   S.placeMode = v;
-  const b = $("#btnPlace");
-  b.textContent = "新規配置 " + (v ? "ON" : "OFF");
-  b.classList.toggle("on", v);
   if (!v) { S.ghost = null; requestDraw(); }
+  if (!quiet) status("新規配置 " + (v ? "ON(ダブルタップで番号を置きます)" : "OFF"));
+}
+
+// ------------------------------------------------------------ 撮影モード ---
+/** 撮影モード: 右下に「撮影」ボタンを出す(表の表示・非表示に関係なく同じ位置)。番号を選んで押すと、その番号の写真を撮る */
+function setShootMode(v) {
+  S.shootMode = v;
+  $("#btnShootMode").classList.toggle("on", v);
+  $("#btnShutter").hidden = !v;
+  status(v ? "撮影モード ON: 番号を選んで、右下の「撮影」を押してください" : "撮影モード OFF");
+}
+
+const pad2 = (n) => String(n).padStart(2, "0");
+function photoStamp(d = new Date()) {
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+}
+function photoExt(file) {
+  const m = { "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "image/heif": "heif", "image/webp": "webp" }[file.type];
+  return m || IO.extOf(file.name) || "jpg";
+}
+/** 写真のファイル名: 日付+時刻+番号(例 20261129_121530_番号12.jpg) */
+function photoName(num, file, d = new Date()) {
+  const safe = String(num).trim().replace(/[\\/:*?"<>|\s]+/g, "_");
+  return `${photoStamp(d)}_番号${safe}.${photoExt(file)}`;
+}
+
+function shoot() {
+  if (!S.base) { alertBox("先に図面を開いてください。"); return; }
+  const a = curAnn();
+  if (!a || !String(a.num).trim()) { alertBox("先に、図面か表で番号を選んでください。\n選んだ番号の写真として保存します。"); return; }
+  S.shootNum = String(a.num);
+  $("#filePhoto").value = "";
+  $("#filePhoto").click();
+}
+
+async function onPhotoTaken(file) {
+  if (!file) return;
+  const num = S.shootNum;
+  if (num == null) return;
+  let name = photoName(num, file), n = 1;
+  const exists = async (nm) => (await IO.idbList("photo:")).some((v) => v.name === nm);
+  try {
+    while (await exists(name)) { n++; name = photoName(num, file).replace(/(\.[^.]+)$/, `-${n}$1`); }
+    await IO.idbSet("photo:" + name, { name, num, t: Date.now(), blob: file });
+  } catch (e) { await alertBox("写真を保存できませんでした。\n" + (e && e.message ? e.message : e)); return; }
+  status(`写真を保存しました: ${name}(メニュー → 写真を確認)`);
+}
+
+/** メニュー → 写真を確認: 撮った写真の一覧(このアプリの専用の保管場所)。1枚ずつ保存、まとめてZIPで保存、削除ができる */
+async function showPhotos() {
+  let list;
+  try { list = (await IO.idbList("photo:")).sort((p, q) => q.t - p.t); } catch (e) { await alertBox("写真を読み込めませんでした。\n" + (e && e.message ? e.message : e)); return; }
+  const urls = [];
+  const body = document.createElement("div");
+  const render = () => {
+    urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+    body.innerHTML = "";
+    const msg = document.createElement("p");
+    msg.textContent = list.length ? `${list.length} 枚。名前は「日付_時刻_番号○.jpg」です。「保存」でファイルとして取り出せます。` : "まだ写真がありません。「撮影モード」をONにして撮影してください。";
+    body.appendChild(msg);
+    if (!list.length) return;
+    const box = document.createElement("div");
+    box.className = "plist";
+    for (const ph of list) {
+      const row = document.createElement("div");
+      row.className = "prow";
+      const th = document.createElement("div"); th.className = "pth";
+      const img = document.createElement("img");
+      const u = URL.createObjectURL(ph.blob); urls.push(u); img.src = u; img.alt = "";
+      th.appendChild(img);
+      const nm = document.createElement("div"); nm.className = "pname"; nm.textContent = ph.name;
+      const save = document.createElement("button"); save.className = "btn"; save.textContent = "保存";
+      save.onclick = () => IO.deliver(ph.blob, ph.name, { share: IO.isTouchDevice() });
+      const del = document.createElement("button"); del.className = "btn"; del.textContent = "削除";
+      del.onclick = async () => {
+        await IO.idbDelete("photo:" + ph.name);
+        list = list.filter((x) => x !== ph);
+        render();
+      };
+      row.append(th, nm, save, del);
+      box.appendChild(row);
+    }
+    body.appendChild(box);
+  };
+  render();
+  $("#modal").classList.add("wide");
+  const choice = await modal({
+    title: "写真を確認", body,
+    buttons: [
+      { label: "すべてZIPで保存", value: "zip", primary: true, keepOpen: true, onClick: async () => {
+        if (!list.length) return;
+        const files = [];
+        for (const ph of list) files.push({ name: ph.name, bytes: new Uint8Array(await ph.blob.arrayBuffer()) });
+        IO.download(new Blob([IO.buildZip(files)], { type: "application/zip" }), `番号配置_写真_${photoStamp().slice(0, 8)}.zip`);
+      } },
+      { label: "閉じる", value: "close" },
+    ],
+  });
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  $("#modal").classList.remove("wide");
+  return choice;
+}
+
+// ---------------------------------------------------------------- 使い方 ---
+const HELP_STEPS = [
+  ["1. 図面を開く", ["「開く」: 図面(PDF・画像)も、編集ファイル(.annot)も開けます。.annot には図面も入っているので、これ1つで開き直せます。", "「追加」: 開いている作業の最後に、図面を足します。順番は メニュー → ページの入れ替え で変えられます。"]],
+  ["2. 用紙を決める", ["「用紙」ボタンで、A4・A3など、向き、余白、解像度を選びます。既定は「A4・横」です。", "番号・矢印の大きさは「用紙の上での大きさ」です。大きさの違う図面でも、共通ステータスが同じなら、用紙に対して同じ大きさになります。"]],
+  ["3. 番号を置く", ["メニュー → 新規配置 ON のとき、図面の空いている所をダブルタップ(ダブルクリック)すると、〇つきの番号が置かれます。", "番号は「次の番号」から自動で付きます。置いた〇はドラッグで動かせます。"]],
+  ["4. 矢印を付ける", ["置くときに、そのままドラッグすると矢印の向きが決まります。", "選んだ番号の矢印の先端の●をドラッグすると、向き・長さを変えられます。長押し(右クリック)で、矢印の追加などのメニューが出ます。"]],
+  ["5. 共通ステータスを決める", ["文字サイズ・矢印の長さと太さ・色を決めて「更新」を押すと、「共通」にしている番号すべてに反映されます。", "表の「共通」列をタップして OFF にすると、その番号だけ個別の値にできます。"]],
+  ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "「表の表示」スイッチで表を隠し、図面を広く使えます。"]],
+  ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「撮影」ボタンが出ます(青くなります)。", "番号を選んで「撮影」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
+  ["8. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。", "メニュー → PNG書き出し: 用紙設定のとおりに画像にします。「全ページをZIPで書き出し」で、全ページをまとめられます。"]],
+];
+function showHelp() {
+  const body = document.createElement("div");
+  body.className = "help";
+  for (const [title, lines] of HELP_STEPS) {
+    const h = document.createElement("h4"); h.textContent = title;
+    const ul = document.createElement("ul");
+    for (const l of lines) { const li = document.createElement("li"); li.textContent = l; ul.appendChild(li); }
+    body.append(h, ul);
+  }
+  $("#modal").classList.add("wide");
+  return modal({ title: "使い方", body, buttons: [{ label: "閉じる", value: true, primary: true }], row: true })
+    .then(() => $("#modal").classList.remove("wide"));
 }
 
 function changePage(d) {
@@ -1547,15 +1698,15 @@ function changePage(d) {
 function bind() {
   $("#btnOpen").onclick = () => openFiles();
   $("#btnAdd").onclick = () => addFiles();
-  $("#btnEdit").onclick = (e) => showMenuBelow(e.currentTarget, editMenuItems());
+  $("#btnEdit").onclick = (e) => showMenuBelow(e.currentTarget, menuItems());
+  $("#btnHelp").onclick = showHelp;
+  $("#btnShootMode").onclick = () => setShootMode(!S.shootMode);
+  $("#btnShutter").onclick = shoot;
+  $("#filePhoto").addEventListener("change", (e) => onPhotoTaken(e.target.files && e.target.files[0]));
   $("#btnTbl").onclick = () => setTableVisible(!S.showTable);
   $("#btnOpen2").onclick = () => openFiles();
   $("#btnRestore2").onclick = () => restoreBackup();
   $("#btnSave").onclick = () => saveAnnot();
-  $("#btnExport").onclick = (e) => {
-    if (!S.base) { alertBox("先に図面を開いてください。"); return; }
-    showMenuBelow(e.currentTarget, exportMenuItems());
-  };
   $("#btnUndo").onclick = undo;
   $("#btnRedo").onclick = redo;
   $("#btnDelete").onclick = deleteSelected;
@@ -1564,7 +1715,6 @@ function bind() {
   $("#btnZoomOut").onclick = () => zoomBy(0.8);
   $("#btnZoomIn").onclick = () => zoomBy(1.25);
   $("#btnFit").onclick = fit;
-  $("#btnPlace").onclick = () => setPlaceMode(!S.placeMode);
   $("#btnPaper").onclick = showPaperPanel;
   $("#btnApply").onclick = applyCommon;
   $("#btnInsert").onclick = insertRowBelow;
@@ -1606,7 +1756,7 @@ function bind() {
 // ------------------------------------------------------------- 起動 ---
 function init() {
   bind();
-  setPlaceMode(true);
+  setPlaceMode(true, true);
   loadCommonToUI();
   updatePaperButton();
   refreshTable();
@@ -1622,4 +1772,4 @@ window.addEventListener("unhandledrejection", (e) => status("エラー: " + ((e.
 init();
 
 // テストやデバッグ用(通常の操作には使いません)
-window.__npa = { S, C, IO, newDrawing, openAnnotFiles, openPicked, readSources, goPage, fit, draw, renderExport, annotData, placeAt, select, refreshTable, setTableVisible, applyPageOrder, pageCount };
+window.__npa = { S, C, IO, newDrawing, openAnnotFiles, openPicked, readSources, goPage, fit, draw, renderExport, annotData, annotDataWithDrawings, placeAt, select, refreshTable, setTableVisible, applyPageOrder, pageCount };

@@ -28,7 +28,7 @@ export const MAX_SIDE = 16384;
 
 // 表の列: [id, 見出し(1行目), 見出し(2行目), 幅]
 export const TREE_COLS = [
-  ["com", "共通", "", 46], ["num", "番号", "", 58], ["st", "状態", "", 50], ["pg", "頁", "", 38],
+  ["num", "番号", "", 58], ["st", "状態", "", 50], ["pg", "頁", "", 38], ["com", "共通", "", 46],
   ["fs", "文字", "(px)", 52], ["ln", "長さ", "(px)", 52], ["wd", "太さ", "(px)", 52], ["arw", "矢印", "", 46],
   ["ang", "角度", "", 54], ["ct", "数字色", "", 60], ["cc", "〇色", "", 60], ["ca", "矢印色", "", 64],
 ];
@@ -179,14 +179,14 @@ export function colorName(hx) {
 
 export function tableRowValues(pg, a, status = "") {
   const placed = isPlaced(a);
-  return [a.common ? "☑" : "☐", String(a.num), status, String(pg + 1),
+  return [String(a.num), status, String(pg + 1), a.common ? "☑" : "☐",
     fmtG(round1(a.font_size)), fmtG(round1(a.length)), fmtG(round2(a.width)),
     placed ? (a.arrow ? "☑" : "☐") : "", placed ? fmtG(round1(a.angle)) : "",
     colorName(a.c_text), colorName(a.c_circle), colorName(a.c_arrow)];
 }
 
 export function tableChildValues(pg, e, k) {
-  return [e.common ? "☑" : "☐", "└矢印" + (k + 1), "", "", "", fmtG(round1(e.length)),
+  return ["└矢印" + (k + 1), "", "", e.common ? "☑" : "☐", "", fmtG(round1(e.length)),
     fmtG(round2(e.width)), "", fmtG(round1(e.angle)), "", "", colorName(e.c_arrow)];
 }
 
@@ -598,7 +598,7 @@ export function buildAnnot({ sources, order, curPage, common, nextNum, paper, pa
   for (const k of Object.keys(pages).sort((a, b) => a - b)) outPages[String(k)] = pages[k];
   return {
     version: 3,
-    sources: sources.map((x) => ({ path: x.name, rel: x.name, type: x.type })),
+    sources: sources.map((x) => (typeof x.data === "string" ? { path: x.name, rel: x.name, type: x.type, data: x.data } : { path: x.name, rel: x.name, type: x.type })),
     page_order: order.map(([s, p]) => [s, p]),
     pdf_dpi: PDF_DPI,
     current_page: curPage,

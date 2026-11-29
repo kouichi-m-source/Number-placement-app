@@ -17,11 +17,10 @@
 <body>
 <div id="app">
   <div id="bar1" class="bar">
+    <button class="btn" id="btnEdit">メニュー ▾</button>
     <button class="btn" id="btnOpen" title="図面(PDF・画像)も編集ファイル(.annot)も開けます">開く</button>
     <button class="btn" id="btnAdd" title="開いている作業の最後に、図面(PDF・画像)を追加します">追加</button>
-    <button class="btn" id="btnSave">保存</button>
-    <button class="btn" id="btnExport">書き出し ▾</button>
-    <button class="btn" id="btnEdit">編集 ▾</button>
+    <button class="btn" id="btnSave" title="編集ファイル(.annot)に保存します。使っている図面も含まれます">保存</button>
     <span class="sep"></span>
     <button class="btn sq" id="btnUndo" title="元に戻す">↶</button>
     <button class="btn sq" id="btnRedo" title="やり直し">↷</button>
@@ -35,9 +34,10 @@
     <button class="btn sq" id="btnZoomIn">＋</button>
     <button class="btn" id="btnFit">全体</button>
     <span class="sep"></span>
-    <button class="btn" id="btnPlace" title="ONのとき、ダブルタップ(ダブルクリック)で新しい番号を置きます">新規配置 ON</button>
+    <button class="btn" id="btnShootMode" title="ONのとき、右下に「撮影」ボタンが出ます。番号を選んで押すと、その番号の写真を撮ります">撮影モード</button>
     <span class="grow"></span>
     <button class="btn" id="btnPaper">用紙 ▾</button>
+    <button class="btn" id="btnHelp">使い方</button>
   </div>
   <div id="bar2" class="bar">
     <b>共通ステータス</b>
@@ -81,9 +81,11 @@
   <div id="status">図面を開いてください</div>
 </div>
 
+<button id="btnShutter" hidden title="選んでいる番号の写真を撮ります">📷 撮影</button>
 <div id="menu" hidden></div>
 <div id="modalBack" hidden><div id="modal"></div></div>
 <input type="file" id="fileOpen" hidden multiple>
+<input type="file" id="filePhoto" accept="image/*" capture="environment" hidden>
 <script type="module" src="app.js"></script>
 </body>
 </html>

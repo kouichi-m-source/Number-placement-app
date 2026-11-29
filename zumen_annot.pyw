@@ -7,12 +7,16 @@
  - 編集用ファイル(.annot / JSON)で保存、必要なときにPNGへ書き出し(用紙サイズ指定可)
  - 必要: Python 3.9+, Pillow, PyMuPDF(PDFを使う場合のみ)  pip install pillow pymupdf
 """
+import atexit
+import base64
 import copy
 import json
 import math
 import os
 import re
+import shutil
 import sys
+import tempfile
 import time
 import traceback
 import unicodedata
@@ -72,11 +76,11 @@ ANNOT_REF_DPI = 200  # 注記の大きさ(文字・矢印)は、200dpiの用紙�
 DPIS = ["150", "200", "300"]
 
 # 注記一覧(表)の列: (id, 見出し, 幅)
-TREE_COLS = [("com", "共通\n ", 42), ("num", "番号\n ", 52), ("st", "状態\n ", 44), ("pg", "頁\n ", 34),
+TREE_COLS = [("num", "番号\n ", 52), ("st", "状態\n ", 44), ("pg", "頁\n ", 34), ("com", "共通\n ", 42),
              ("fs", "文字\n(px)", 46), ("ln", "長さ\n(px)", 46), ("wd", "太さ\n(px)", 46), ("arw", "矢印\n ", 42),
              ("ang", "角度\n ", 48), ("ct", "数字色\n ", 54), ("cc", "〇色\n ", 54), ("ca", "矢印色\n ", 58)]
 TREE_IDS = [c[0] for c in TREE_COLS]
-TREE_FIXED = 2  # 先頭の2列(共通・番号)は横スクロールしても固定で表示する
+TREE_FIXED = 1  # 先頭の1列(番号)は横スクロールしても固定で表示する
 SORT_MARK = {0: "▲▼", 1: "▲", 2: "▼"}
 COMMON_CELLS = {"fs": "font_size", "ln": "length", "wd": "width", "ct": "c_text", "cc": "c_circle", "ca": "c_arrow"}
 CLAMPS = {"font_size": (4, 500), "length": (0, 10000), "width": (0.5, 200)}
@@ -238,9 +242,28 @@ def color_name(hx):
     return str(hx)
 
 
+# 使い方(手順の順)。Web版の「使い方」と同じ構成(撮影モードはWeb版だけ)
+HELP_STEPS = [
+    ("1. 図面を開く", ["「開く」: 図面(PDF・画像)も、編集ファイル(.annot)も開けます。.annot には図面も入っているので、これ1つで開き直せます。",
+                   "「追加」: 開いている作業の最後に、図面を足します。順番は 編集 > ページの入れ替え で変えられます。"]),
+    ("2. 用紙を決める", ["右上の「用紙」「向き」「余白」「dpi」で選びます。既定は「A4・横」です。",
+                   "番号・矢印の大きさは「用紙の上での大きさ」です。大きさの違う図面でも、共通ステータスが同じなら、用紙に対して同じ大きさになります。"]),
+    ("3. 番号を置く", ["「ダブルクリックで新規配置」にチェックがあるとき、図面の空いている所をダブルクリックすると、〇つきの番号が置かれます。",
+                  "番号は「次の番号」から自動で付きます。置いた〇はドラッグで動かせます。"]),
+    ("4. 矢印を付ける", ["置くときに、そのまま押し続けてドラッグすると矢印の向きが決まります。",
+                    "選んだ番号の矢印の先端の ● をドラッグすると、向き・長さを変えられます。右クリックで、矢印の追加などのメニューが出ます。"]),
+    ("5. 共通ステータスを決める", ["文字サイズ・矢印の長さと太さ・色を決めて「更新」を押すと、「共通」にしている番号すべてに反映されます。",
+                         "表の「共通」列をOFFにすると、その番号だけ個別の値にできます。"]),
+    ("6. 表で確認・編集する", ["行を選ぶと図面上の番号が選ばれます。選んだ行のセルをもう一度クリックすると編集できます。",
+                        "共通ステータスの行の右端「表の表示」で表を隠し、図面を広く使えます。"]),
+    ("7. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。",
+                      "「PNG書き出し」: 用紙設定のとおりに画像にします。ファイル > PNG書き出し(全ページ)で、全ページをまとめられます。"]),
+]
+
+
 def table_row_values(pg, a, status=""):
     placed = is_placed(a)
-    return ("☑" if a["common"] else "☐", a["num"], status, pg + 1,
+    return (a["num"], status, pg + 1, "☑" if a["common"] else "☐",
             "%g" % round(a["font_size"], 1), "%g" % round(a["length"], 1), "%g" % round(a["width"], 2),
             ("☑" if a["arrow"] else "☐") if placed else "",
             ("%g" % round(a["angle"], 1)) if placed else "",
@@ -274,7 +297,7 @@ def sort_rows(rows, mode):
 
 def table_child_values(pg, e, k):
     """2本目以降の矢印の行(子行)。表の列の順(TREE_COLS)に合わせて返す。"""
-    return ("☑" if e["common"] else "☐", "└矢印%d" % (k + 1), "", "", "", "%g" % round(e["length"], 1),
+    return ("└矢印%d" % (k + 1), "", "", "☑" if e["common"] else "☐", "", "%g" % round(e["length"], 1),
             "%g" % round(e["width"], 2), "", "%g" % round(e["angle"], 1), "", "", color_name(e["c_arrow"]))
 
 
@@ -746,6 +769,8 @@ class App:
         ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=6)
         ttk.Checkbutton(tb, text="ダブルクリックで新規配置", variable=self.place_mode).pack(side="left")
 
+        ttk.Button(tb, text="使い方", command=self.show_help).pack(side="right", padx=(8, 2))  # 用紙の設定の右端
+
         pp = ttk.Frame(tb)
         pp.pack(side="right")
 
@@ -1076,6 +1101,25 @@ class App:
             pass
         top.after(30, fill_thumbs)
 
+    def show_help(self):
+        """使い方(手順の順)。Web版の「使い方」と同じ構成。"""
+        top = tk.Toplevel(self.root)
+        top.title("使い方")
+        top.geometry("640x560")
+        top.transient(self.root)
+        txt = tk.Text(top, wrap="word", padx=12, pady=10, font=("", 10), spacing3=3)
+        sb = ttk.Scrollbar(top, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        ttk.Button(top, text="閉じる", command=top.destroy).pack(side="bottom", pady=6)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.tag_configure("h", font=("", 11, "bold"), foreground="#1F5FA8", spacing1=10)
+        for title, lines in HELP_STEPS:
+            txt.insert("end", title + "\n", "h")
+            for ln in lines:
+                txt.insert("end", "  ・" + ln + "\n")
+        txt.configure(state="disabled")
+
     def show_hints(self):
         messagebox.showinfo(APP_NAME, (
             "・空いている所をダブルクリック: 新しい番号を配置(ダブルクリックのまま押し続けてドラッグで矢印の向き)\n"
@@ -1360,7 +1404,7 @@ class App:
         self.sources = srcs
         self.order = order or [[i, p] for i, src in enumerate(srcs) for p in range(src["page_count"])]
         self.page_count = len(self.order)
-        self.src_path = srcs[0]["path"] if srcs else None
+        self.src_path = (srcs[0].get("orig") or srcs[0]["path"]) if srcs else None
 
     def get_base(self, page):
         si, pi = self.order[page]
@@ -1943,7 +1987,7 @@ class App:
                 break
         if h < 20:
             h = 40
-        self.btn_sort.place(x=int(t.column("com", "width")), y=0, width=int(t.column("num", "width")), height=h)
+        self.btn_sort.place(x=0, y=0, width=int(t.column("num", "width")), height=h)
 
     def refresh_table(self):
         self.cancel_edit()
@@ -2300,17 +2344,22 @@ class App:
             return False
         return self.write_annot(path)
 
-    def build_annot_data(self, path):
+    def build_annot_data(self, path, with_drawings=False):
         used, order_out = annot_layout(self.sources, self.order)
         base = os.path.dirname(os.path.abspath(path))
         srcs = []
         for i in used:
-            sp = self.sources[i]["path"]
+            real = self.sources[i]["path"]
+            sp = self.sources[i].get("orig") or real  # .annot に含まれていた図面は、元の場所(記録されていたパス)を引き継ぐ
             try:
                 rel = os.path.relpath(sp, base)
             except ValueError:
                 rel = None
-            srcs.append({"path": os.path.abspath(sp), "rel": rel, "type": self.sources[i]["type"]})
+            entry = {"path": os.path.abspath(sp), "rel": rel, "type": self.sources[i]["type"]}
+            if with_drawings:  # 図面そのもの(Base64)も含める。これ1つで、図面を探さずに開き直せる
+                with open(real, "rb") as f:
+                    entry["data"] = base64.b64encode(f.read()).decode("ascii")
+            srcs.append(entry)
         data = {"version": 3,
                 "sources": srcs,
                 "page_order": order_out,
@@ -2324,8 +2373,8 @@ class App:
         return data
 
     def write_annot(self, path):
-        data = self.build_annot_data(path)
         try:
+            data = self.build_annot_data(path, with_drawings=True)
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=1)
         except Exception as e:
@@ -2375,6 +2424,18 @@ class App:
             assign()
         return found
 
+    def extract_embedded(self, si):
+        """編集ファイルに含まれていた図面(Base64)を、一時フォルダのファイルとして取り出し、そのパスを返す。"""
+        if not getattr(self, "_tmp_dir", None):
+            self._tmp_dir = tempfile.mkdtemp(prefix="zumen_annot_")
+            atexit.register(shutil.rmtree, self._tmp_dir, True)
+        name = os.path.basename(si.get("rel") or si.get("path") or "") or ("drawing." + ("pdf" if si.get("type") == "pdf" else "png"))
+        sub = tempfile.mkdtemp(dir=self._tmp_dir)  # 同じ名前の図面があっても重ならないよう、図面ごとにフォルダを分ける
+        out = os.path.join(sub, name)
+        with open(out, "wb") as f:
+            f.write(base64.b64decode(si["data"]))
+        return out
+
     def load_annot(self, path, hints=()):
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -2386,12 +2447,29 @@ class App:
             messagebox.showerror(APP_NAME, "読み込めませんでした。\n古い形式(version 2 以前)の編集ファイルは読み込めません。")
             return
         infos = data["sources"]
-        found = self.resolve_sources(path, infos, list(hints))
-        if found is None:
-            return
+        # 図面を含む編集ファイルは、含まれている図面をそのまま使う(作業用の一時フォルダに取り出す)。含まれていないものだけ探す
+        found = [None] * len(infos)
+        embedded = set()
+        for i, si in enumerate(infos):
+            if isinstance(si, dict) and isinstance(si.get("data"), str):
+                try:
+                    found[i] = self.extract_embedded(si)
+                    embedded.add(i)
+                except Exception:
+                    found[i] = None
+        need = [i for i, f in enumerate(found) if f is None]
+        if need:
+            got = self.resolve_sources(path, [infos[i] for i in need], list(hints))
+            if got is None:
+                return
+            for i, f in zip(need, got):
+                found[i] = f
         srcs = self.read_sources(found)
         if srcs is None:
             return
+        for i in embedded:
+            si = infos[i]
+            srcs[i]["orig"] = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(path)), si["rel"])) if si.get("rel") else (si.get("path") or None)
         order = valid_page_order(data.get("page_order"), [x["page_count"] for x in srcs])
         if order is None:
             self.close_sources(srcs)
@@ -2418,7 +2496,7 @@ class App:
         self.set_dirty(False)
         for info, f in zip(infos, found):
             want = os.path.basename((info.get("rel") or info.get("path") or "") if isinstance(info, dict) else "")
-            if want and want != os.path.basename(f):
+            if want and want != os.path.basename(f) and not (isinstance(info, dict) and isinstance(info.get("data"), str)):
                 self.v_status.set("※編集ファイルの元の図面は「%s」ですが、「%s」を使っています" % (want, os.path.basename(f)))
                 break
 
