@@ -16,7 +16,7 @@ const S = {
   pages: {}, common: C.defaultCommon(), nextNum: 1,
   sel: null, selArrow: 0,
   view: { z: 1, tx: 0, ty: 0 },
-  annotName: null, dirty: false, undo: [], redo: [],
+  annotName: null, fileHandle: null, pickedHandles: new Map(), dirty: false, undo: [], redo: [],
   paper: { size: "A4", orient: "横", margin: "10", dpi: "200" },
   sortMode: 0, placeMode: true, shootMode: false, shootNum: null,
   pend: { font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
@@ -325,7 +325,7 @@ async function confirmDiscard() {
     title: APP, message: "変更が保存されていません。どうしますか?",
     buttons: [{ label: "保存する", value: "save", primary: true }, { label: "保存しないで続ける", value: "discard" }, { label: "キャンセル", value: "cancel" }],
   });
-  if (ans === "save") { await saveAnnot(); return true; }
+  if (ans === "save") return await saveAnnot();
   return ans === "discard";
 }
 
@@ -426,8 +426,33 @@ function autoDefaults(base) {
 }
 
 /** 「開く」: 図面(PDF・画像)も編集ファイル(.annot)も、ここから開く */
+/** Chrome・Edge(パソコン)では、ファイルの「場所」を覚えられるので、同じファイルへ上書き保存できる(File System Access API)。iPad の Safari などは使えない */
+const CAN_OVERWRITE = typeof window.showSaveFilePicker === "function" && typeof window.showOpenFilePicker === "function";
+const ANNOT_TYPES = [{ description: "編集ファイル(.annot)", accept: { "application/octet-stream": [".annot"] } }];
+const isAbort = (e) => !!e && e.name === "AbortError";
+
+/** 「開く」のファイル選択。使える環境では、ファイルの場所(ハンドル)も一緒に受け取る */
+async function pickOpenFiles() {
+  S.pickedHandles = new Map();
+  if (!CAN_OVERWRITE) return pickFile($("#fileOpen"));
+  try {
+    const handles = await window.showOpenFilePicker({
+      multiple: true,
+      types: [
+        { description: "図面・編集ファイル", accept: { "application/pdf": [".pdf"], "image/*": DRAW_EXT.filter((x) => x !== "pdf").map((x) => "." + x), "application/octet-stream": [".annot", ".json"] } },
+      ],
+    });
+    const files = [];
+    for (const h of handles) { const f = await h.getFile(); S.pickedHandles.set(f, h); files.push(f); }
+    return files;
+  } catch (e) {
+    if (isAbort(e)) return [];
+    return pickFile($("#fileOpen")); // うまく使えないときは、ふつうの選択画面にする
+  }
+}
+
 async function openFiles() {
-  const files = await pickFile($("#fileOpen"));
+  const files = await pickOpenFiles();
   if (!files.length) return;
   if (!(await confirmDiscard())) return;
   await openPicked(files);
@@ -446,7 +471,7 @@ async function newDrawing(files) {
   let srcs;
   try { srcs = await readSources(files); } catch (e) { await alertBox("図面を開けませんでした。\n" + (e && e.message ? e.message : e)); return false; }
   useSources(srcs);
-  S.pages = {}; S.annotName = null; S.undo = []; S.redo = [];
+  S.pages = {}; S.annotName = null; S.fileHandle = null; S.undo = []; S.redo = [];
   setNext(1);
   S.common = C.defaultCommon();
   try { autoDefaults(await getBase(0)); } catch (e) { /* goPage で報告される */ }
@@ -507,13 +532,55 @@ async function annotDataWithDrawings() {
   return data;
 }
 
-async function saveAnnot() {
+/** 上書きする先を決める。覚えているファイルがあればそれ(書き込みの許可を確認)。なければ、保存先を選んでもらう。取り消しは null */
+async function chooseSaveHandle(name, saveAs) {
+  let h = saveAs ? null : S.fileHandle;
+  if (h) {
+    try {
+      let perm = h.queryPermission ? await h.queryPermission({ mode: "readwrite" }) : "granted";
+      if (perm !== "granted" && h.requestPermission) perm = await h.requestPermission({ mode: "readwrite" });
+      if (perm !== "granted") h = null;
+    } catch (e) { h = null; }
+  }
+  if (!h) h = await window.showSaveFilePicker({ suggestedName: name, types: ANNOT_TYPES });
+  return h;
+}
+
+async function writeHandle(h, blob) {
+  const w = await h.createWritable();
+  try { await w.write(blob); } finally { await w.close(); }
+}
+
+/** 保存。Chrome・Edge は、初回に保存先を選び、2回目からは同じファイルへ上書き(「開く」で選んだ .annot も同じ)。ほかはダウンロード */
+async function saveAnnot(saveAs = false) {
   if (!S.base) { await alertBox("先に図面を開いてください。"); return false; }
   const name = S.annotName || IO.stemOf(firstName()) + ".annot";
+  let handle = null;
+  if (CAN_OVERWRITE) {
+    // 保存先の選択は、ボタンを押した直後(操作が有効なうち)に行う。図面の読み取りに時間がかかっても間に合うように
+    try { handle = await chooseSaveHandle(name, saveAs); } catch (e) {
+      if (isAbort(e)) { status("保存を取り消しました"); return false; }
+      handle = null; // 使えないときは、ダウンロードにする
+    }
+  }
   status("保存中…");
   let data;
   try { data = await annotDataWithDrawings(); } catch (e) { await alertBox("保存できませんでした。\n" + (e && e.message ? e.message : e)); return false; }
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/octet-stream" });
+  if (handle) {
+    try {
+      await writeHandle(handle, blob);
+    } catch (e) {
+      await alertBox("保存できませんでした。\n" + (e && e.message ? e.message : e) + "\nもう一度「保存」を押して、保存先を選び直してください。");
+      S.fileHandle = null;
+      return false;
+    }
+    S.fileHandle = handle;
+    S.annotName = handle.name;
+    setDirty(false);
+    status(`保存しました: ${handle.name}(次からは同じファイルに上書きします。別の名前にするには メニュー → 名前を付けて保存)`);
+    return true;
+  }
   IO.download(blob, name);
   S.annotName = name;
   setDirty(false);
@@ -549,6 +616,7 @@ async function openAnnotFiles(files) {
   if (!order) { closeSources(srcs); await alertBox("読み込めませんでした。\nページの並び(page_order)が正しくありません。"); return; }
   useSources(srcs, order.map(([s, p]) => ({ s, p })));
   applyAnnot(data, annotFile.name);
+  S.fileHandle = S.pickedHandles.get(annotFile) || null; // 「開く」で選んだ .annot は、そのまま上書き保存できる
   await goPage(parseInt(data.current_page, 10) || 0);
   setDirty(false);
   saveBlobBackup();
@@ -611,6 +679,7 @@ function applyAnnot(data, annotName) {
   if (C.DPIS.includes(String(pp.dpi))) S.paper.dpi = String(pp.dpi);
   updatePaperButton();
   S.annotName = annotName;
+  S.fileHandle = null;
   S.undo = []; S.redo = [];
   loadCommonToUI();
 }
@@ -1546,7 +1615,8 @@ function menuItems() {
   const items = [
     { label: "開く…", action: () => openFiles() },
     { label: "追加…(図面を最後に足す)", action: () => addFiles() },
-    { label: "保存(編集ファイル .annot)", action: () => saveAnnot() },
+    { label: CAN_OVERWRITE ? "保存(同じファイルに上書き)" : "保存(編集ファイル .annot)", action: () => saveAnnot() },
+    ...(CAN_OVERWRITE ? [{ label: "名前を付けて保存…", action: () => saveAnnot(true), disabled: noBase }] : []),
     "-",
   ];
   if (touch) items.push({ label: "PNG書き出し(共有・写真に保存)", action: () => exportPng(true), disabled: noBase });
@@ -1676,7 +1746,7 @@ const HELP_STEPS = [
   ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "番号の欄には、連番や複数の番号も書けます。「3,4」(カンマ区切り)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。重複・欠番の判定は、番号ごとに行われます。3桁以上や複数の番号の〇は、横に長い楕円になります。",
    "「表の表示」スイッチで表を隠し、図面を広く使えます。"]],
   ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「撮影」ボタンが出ます(青くなります)。", "番号を選んで「撮影」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
-  ["8. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。", "メニュー → PNG書き出し: 用紙設定のとおりに画像にします。「全ページをZIPで書き出し」で、全ページをまとめられます。"]],
+  ["8. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "メニュー → PNG書き出し: 用紙設定のとおりに画像にします。「全ページをZIPで書き出し」で、全ページをまとめられます。"]],
 ];
 function showHelp() {
   const body = document.createElement("div");
