@@ -24,6 +24,7 @@ label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap
 .btn.sq { min-width: 40px; padding: 0 6px; }
 .btn.on { background: #2f7fd8; color: #fff; border-color: #1f5fa8; }
 .btn.primary { background: linear-gradient(#4a93e6, #2f7fd8); color: #fff; border-color: #1f5fa8; }
+.btn.danger { background: linear-gradient(#e85a50, #d33a30); color: #fff; border-color: #a82820; }
 .btn:disabled { opacity: .45; }
 @media (pointer: coarse) { .btn { min-height: 42px; } }
 .colorbtn { min-width: 46px; padding: 0 4px; }
@@ -129,6 +130,9 @@ input[type=number], input[type=text], select {
 .help .note { color: #666; font-size: 13px; }
 .plist { max-height: 56vh; overflow-y: auto; border: 1px solid #d0d0d6; border-radius: 8px; margin: 0 0 12px; -webkit-overflow-scrolling: touch; }
 .prow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #e6e6ea; background: #fff; }
+.phead { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
+.phead p { margin: 0; flex: 1 1 auto; }
+.phead .btn { flex: 0 0 auto; white-space: nowrap; }
 .prow:last-child { border-bottom: 0; }
 .pth { flex: 0 0 64px; height: 64px; background: #eee; border: 1px solid #d8d8de; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .pth img { max-width: 62px; max-height: 62px; }

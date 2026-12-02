@@ -43,9 +43,10 @@ function status(msg) {
 }
 
 // -------------------------------------------------- ダイアログ・メニュー ---
-function modal({ title = "", message = "", body = null, buttons, row = false }) {
+function modal({ title = "", message = "", body = null, buttons, row = false, ctl = null }) {
   return new Promise((resolve) => {
     const back = $("#modalBack"), box = $("#modal");
+    if (ctl) ctl.close = (v) => { back.hidden = true; resolve(v); }; // 外から閉じたいとき用
     box.innerHTML = "";
     if (title) { const h = document.createElement("h3"); h.textContent = title; box.appendChild(h); }
     if (message) { const p = document.createElement("p"); p.textContent = message; box.appendChild(p); }
@@ -54,7 +55,7 @@ function modal({ title = "", message = "", body = null, buttons, row = false }) 
     wrap.className = "btns" + (row ? " row" : "");
     for (const b of buttons) {
       const el = document.createElement("button");
-      el.className = "btn" + (b.primary ? " primary" : "");
+      el.className = "btn" + (b.primary ? " primary" : "") + (b.danger ? " danger" : "");
       el.textContent = b.label;
       el.onclick = async () => {
         if (b.keepOpen) { b.onClick && b.onClick(); return; }
@@ -1686,14 +1687,20 @@ async function showPhotos() {
   let list;
   try { list = (await IO.idbList("photo:")).sort((p, q) => q.t - p.t); } catch (e) { await alertBox("写真を読み込めませんでした。\n" + (e && e.message ? e.message : e)); return; }
   const urls = [];
+  const ctl = {};
   const body = document.createElement("div");
   const render = () => {
     urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
     body.innerHTML = "";
     const msg = document.createElement("p");
     msg.textContent = list.length ? `${list.length} 枚。名前は「日付_時刻_番号○.jpg」です。「保存」でファイルとして取り出せます。` : "まだ写真がありません。「撮影モード」をONにして撮影してください。";
-    body.appendChild(msg);
-    if (!list.length) return;
+    if (!list.length) { body.appendChild(msg); return; }
+    const head = document.createElement("div");
+    head.className = "phead";
+    const delAll = document.createElement("button"); delAll.className = "btn danger"; delAll.textContent = "すべての画像を削除";
+    delAll.onclick = () => ctl.close("delall");
+    head.append(msg, delAll);
+    body.appendChild(head);
     const box = document.createElement("div");
     box.className = "plist";
     for (const ph of list) {
@@ -1704,9 +1711,9 @@ async function showPhotos() {
       const u = URL.createObjectURL(ph.blob); urls.push(u); img.src = u; img.alt = "";
       th.appendChild(img);
       const nm = document.createElement("div"); nm.className = "pname"; nm.textContent = ph.name;
-      const save = document.createElement("button"); save.className = "btn"; save.textContent = "保存";
+      const save = document.createElement("button"); save.className = "btn primary"; save.textContent = "保存";
       save.onclick = () => IO.deliver(ph.blob, ph.name, { share: IO.isTouchDevice() });
-      const del = document.createElement("button"); del.className = "btn"; del.textContent = "削除";
+      const del = document.createElement("button"); del.className = "btn danger"; del.textContent = "削除";
       del.onclick = async () => {
         await IO.idbDelete("photo:" + ph.name);
         list = list.filter((x) => x !== ph);
@@ -1718,19 +1725,36 @@ async function showPhotos() {
     body.appendChild(box);
   };
   render();
-  $("#modal").classList.add("wide");
-  const choice = await modal({
-    title: "写真を確認", body,
-    buttons: [
-      { label: "すべてZIPで保存", value: "zip", primary: true, keepOpen: true, onClick: async () => {
-        if (!list.length) return;
-        const files = [];
-        for (const ph of list) files.push({ name: ph.name, bytes: new Uint8Array(await ph.blob.arrayBuffer()) });
-        IO.download(new Blob([IO.buildZip(files)], { type: "application/zip" }), `番号配置_写真_${photoStamp().slice(0, 8)}.zip`);
-      } },
-      { label: "閉じる", value: "close" },
-    ],
-  });
+  let choice;
+  for (;;) {
+    $("#modal").classList.add("wide");
+    choice = await modal({
+      title: "写真を確認", body, ctl,
+      buttons: [
+        { label: "すべてZIPで保存", value: "zip", primary: true, keepOpen: true, onClick: async () => {
+          if (!list.length) return;
+          const files = [];
+          for (const ph of list) files.push({ name: ph.name, bytes: new Uint8Array(await ph.blob.arrayBuffer()) });
+          IO.download(new Blob([IO.buildZip(files)], { type: "application/zip" }), `番号配置_写真_${photoStamp().slice(0, 8)}.zip`);
+        } },
+        { label: "閉じる", value: "close" },
+      ],
+    });
+    if (choice !== "delall") break;
+    // 「すべての画像を削除」: 保存を促し、「はい」を選んだときだけ消す(「いいえ」なら一覧に戻る)
+    $("#modal").classList.remove("wide");
+    const ok = await modal({
+      title: "すべての画像を削除",
+      message: `削除する前に、「すべてZIPで保存」や各行の「保存」で、先に写真を取り出しておくことをおすすめします。\n\n本当に削除していいですか?(${list.length} 枚すべてが消え、元に戻せません)`,
+      buttons: [{ label: "はい(削除する)", value: true, danger: true }, { label: "いいえ", value: false, primary: true }],
+      row: true,
+    });
+    if (ok) {
+      try { for (const ph of list) await IO.idbDelete("photo:" + ph.name); list = []; }
+      catch (e) { await alertBox("削除できませんでした。\n" + (e && e.message ? e.message : e)); try { list = (await IO.idbList("photo:")).sort((p, q) => q.t - p.t); } catch (_) {} }
+    }
+    render();
+  }
   urls.forEach((u) => URL.revokeObjectURL(u));
   $("#modal").classList.remove("wide");
   return choice;
