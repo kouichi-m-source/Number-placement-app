@@ -778,6 +778,11 @@ async function renderExport(pageIdx) {
   return { bytes, plan, w: plan.outW, h: plan.outH };
 }
 
+/** 書き出す画像のファイル名: 番号配置_作成日_ページ番号.png(例 番号配置_20261211_p1.png) */
+function pageFileName(pageIdx) {
+  return `番号配置_${photoStamp().slice(0, 8)}_p${pageIdx + 1}.png`;
+}
+
 function exportNote(plan) {
   if (!plan.reduced) return "";
   if (plan.kind === "paper") return `  ※大きすぎるため、解像度を ${plan.requestedDpi}dpi から ${plan.dpi}dpi に下げました`;
@@ -789,10 +794,9 @@ async function exportPng(share) {
   status("書き出し中…");
   try {
     const r = await renderExport(S.curPage);
-    let stem = IO.stemOf(firstName());
-    if (pageCount() > 1) stem += `_p${S.curPage + 1}`;
-    const res = await IO.deliver(new Blob([r.bytes], { type: "image/png" }), `${stem}_注記.png`, { share });
-    status(res === "cancel" ? "書き出しをやめました" : `書き出しました: ${stem}_注記.png (${r.w}×${r.h} px)${exportNote(r.plan)}`);
+    const fname = pageFileName(S.curPage);
+    const res = await IO.deliver(new Blob([r.bytes], { type: "image/png" }), fname, { share });
+    status(res === "cancel" ? "書き出しをやめました" : `書き出しました: ${fname} (${r.w}×${r.h} px)${exportNote(r.plan)}`);
   } catch (e) { await alertBox("書き出せませんでした。\n" + e.message); }
 }
 
@@ -805,7 +809,7 @@ async function renderAllPages(prefix = "") {
   for (let p = 0; p < total; p++) {
     status(`書き出し中… ${p + 1} / ${total}`);
     const r = await renderExport(p);
-    files.push({ name: `${prefix}${stem}_p${p + 1}_注記.png`, bytes: r.bytes });
+    files.push({ name: `${prefix}${pageFileName(p)}`, bytes: r.bytes });
     note = exportNote(r.plan) || note;
   }
   return { files, note, stem, total };
