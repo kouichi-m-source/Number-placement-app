@@ -796,21 +796,41 @@ async function exportPng(share) {
   } catch (e) { await alertBox("書き出せませんでした。\n" + e.message); }
 }
 
+/** 全ページをPNGにして [{name, bytes}] で返す(進み具合は状態表示に出す) */
+async function renderAllPages(prefix = "") {
+  const files = [];
+  let note = "";
+  const stem = IO.stemOf(firstName());
+  const total = pageCount();
+  for (let p = 0; p < total; p++) {
+    status(`書き出し中… ${p + 1} / ${total}`);
+    const r = await renderExport(p);
+    files.push({ name: `${prefix}${stem}_p${p + 1}_注記.png`, bytes: r.bytes });
+    note = exportNote(r.plan) || note;
+  }
+  return { files, note, stem, total };
+}
+
+/** 全ページ出力: 全ページのPNGをZIPにまとめる */
 async function exportAll() {
   if (!S.base) return;
   try {
-    const files = [];
-    let note = "";
-    const stem = IO.stemOf(firstName());
-    const total = pageCount();
-    for (let p = 0; p < total; p++) {
-      status(`書き出し中… ${p + 1} / ${total}`);
-      const r = await renderExport(p);
-      files.push({ name: `${stem}_p${p + 1}_注記.png`, bytes: r.bytes });
-      note = exportNote(r.plan) || note;
-    }
+    const { files, note, stem, total } = await renderAllPages();
     const res = await IO.deliver(IO.buildZip(files), `${stem}_注記.zip`, { share: IO.isTouchDevice() });
     status(res === "cancel" ? "書き出しをやめました" : `${total}ページをZIPで書き出しました${note}`);
+  } catch (e) { await alertBox("書き出せませんでした。\n" + e.message); }
+}
+
+/** 全ページ+撮影画像出力: 全ページのPNG(「全ページ」フォルダ)と、撮影した写真(「撮影画像」フォルダ)を1つのZIPにまとめる */
+async function exportAllWithPhotos() {
+  if (!S.base) { status("先に図面を開いてください"); return; }
+  try {
+    const { files, note, stem, total } = await renderAllPages("全ページ/");
+    status("写真を集めています…");
+    const photos = (await IO.idbList("photo:")).sort((p, q) => (p.name < q.name ? -1 : 1));
+    for (const ph of photos) files.push({ name: `撮影画像/${ph.name}`, bytes: new Uint8Array(await ph.blob.arrayBuffer()) });
+    const res = await IO.deliver(IO.buildZip(files), `${stem}_注記_写真つき.zip`, { share: IO.isTouchDevice() });
+    status(res === "cancel" ? "書き出しをやめました" : `${total}ページと写真${photos.length}枚をZIPで書き出しました${photos.length ? "" : "(撮影した写真はありませんでした)"}${note}`);
   } catch (e) { await alertBox("書き出せませんでした。\n" + e.message); }
 }
 
@@ -1643,9 +1663,9 @@ function menuItems() {
     ...(CAN_OVERWRITE ? [{ label: "名前を付けて保存…", action: () => saveAnnot(true), disabled: noBase }] : []),
     "-",
   ];
-  if (touch) items.push({ label: "PNG書き出し(共有・写真に保存)", action: () => exportPng(true), disabled: noBase });
-  items.push({ label: touch ? "PNG書き出し(ファイルとして保存)" : "PNG書き出し(表示中のページ)", action: () => exportPng(false), disabled: noBase });
-  items.push({ label: "全ページをZIPで書き出し", action: exportAll, disabled: noBase });
+  items.push({ label: "表示ページ出力", action: () => exportPng(touch), disabled: noBase });
+  items.push({ label: "全ページ出力", action: exportAll, disabled: noBase });
+  items.push({ label: "全ページ+撮影画像出力", action: exportAllWithPhotos, disabled: noBase });
   items.push("-");
   items.push({ label: S.placeMode ? "新規配置: ON(タップでOFFにする)" : "新規配置: OFF(タップでONにする)", action: () => setPlaceMode(!S.placeMode) });
   items.push({ label: "ページの入れ替え…", action: reorderPages, disabled: noBase || pageCount() < 2 });
@@ -1879,7 +1899,7 @@ const HELP_STEPS = [
   ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "番号の欄には、連番や複数の番号も書けます。「3,4」(カンマ区切り)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。重複・欠番の判定は、番号ごとに行われます。3桁以上や複数の番号の〇は、横に長い楕円になります。",
    "「表の表示」スイッチで表を隠し、図面を広く使えます。"]],
   ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「撮影」ボタンが出ます(青くなります)。", "番号を選んで「撮影」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
-  ["8. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "メニュー → PNG書き出し: 用紙設定のとおりに画像にします。「全ページをZIPで書き出し」で、全ページをまとめられます。"]],
+  ["8. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "「出力」ボタン: 全ページのPNGと、撮影した写真を、1つのZIPにまとめます。メニューには「表示ページ出力」(いま見ているページのPNG)、「全ページ出力」(全ページのPNGをZIPに)、「全ページ+撮影画像出力」(出力ボタンと同じ)があります。用紙設定のとおりに画像にします。"]],
 ];
 function showHelp() {
   const body = document.createElement("div");
@@ -1911,6 +1931,7 @@ function bind() {
   $("#btnOpen2").onclick = () => openFiles();
   $("#btnRestore2").onclick = () => restoreBackup();
   $("#btnSave").onclick = () => saveAnnot();
+  $("#btnExport").onclick = () => exportAllWithPhotos();
   $("#btnUndo").onclick = undo;
   $("#btnRedo").onclick = redo;
   $("#btnDelete").onclick = deleteSelected;
