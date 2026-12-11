@@ -671,6 +671,7 @@ function askDrawings(wants) {
 
 function applyAnnot(data, annotName) {
   const { pages, common } = C.migrateLoaded(data);
+  C.ensureAnnExtras(pages);
   S.pages = pages; S.common = common;
   setNext(parseInt(data.next_num, 10) || 1);
   const pp = data.paper || {};
@@ -686,13 +687,25 @@ function applyAnnot(data, annotName) {
 }
 
 // ------------------------------------------------ 一時保存(自動バックアップ) ---
+// このタブを見分ける印。タブやアプリを閉じると消える(再読み込みでは残る)。
+// 一時保存にこの印を付けておき、印が違う(=一度閉じた)一時保存は、次に開いたときに捨てる。
+const SESSION_ID = (() => {
+  try {
+    let v = sessionStorage.getItem("npa-sid");
+    if (!v) { v = C.newId(); sessionStorage.setItem("npa-sid", v); }
+    return v;
+  } catch (e) { return C.newId(); }
+})();
+async function discardBackup() {
+  for (const k of ["meta", "blobs", "blob"]) { try { await IO.idbDelete(k); } catch (e) { /* なし */ } }
+}
 let autosaveTimer = null;
 function scheduleAutosave() {
   clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(async () => {
     if (!S.base) return;
     try {
-      await IO.idbSet("meta", { annot: annotData(), annotName: S.annotName, savedAt: Date.now() });
+      await IO.idbSet("meta", { annot: annotData(), annotName: S.annotName, savedAt: Date.now(), sid: SESSION_ID });
       S.savedBackup = true;
     } catch (e) { /* 保存できない環境(プライベートモードなど)では何もしない */ }
   }, 1500);
@@ -704,6 +717,7 @@ async function saveBlobBackup() {
 async function checkBackup() {
   try {
     const meta = await IO.idbGet("meta");
+    if (meta && meta.sid !== SESSION_ID) { await discardBackup(); return null; } // 閉じたあとに開き直した: 前回の作業は残さない
     let blobs = await IO.idbGet("blobs");
     if (!blobs) { // 図面が1つだった頃の保存形式
       const one = await IO.idbGet("blob");
@@ -1185,6 +1199,8 @@ const FIX1 = C.TREE_COLS[0][3];
 
 function refreshTable() {
   cancelEdit();
+  for (const r of allRows()) { if (!r.a.id) r.a.id = C.newId(); if (typeof r.a.memo !== "string") r.a.memo = ""; }
+  schedulePhotoSync();
   const info = C.analyzeNumbers(S.pages);
   $("#summary").textContent = C.summaryText(info);
   const cols = C.TREE_COLS;
@@ -1201,7 +1217,7 @@ function refreshTable() {
     let status_ = "", cls = "";
     if (!C.isPlaced(a)) { status_ = "未配置"; cls = "unplaced"; }
     else if (info.dup_rows.has(`${r.pg}:${r.idx}`)) { status_ = "重複"; cls = "dup"; }
-    html += rowHtml(`${r.pg}:${r.idx}`, C.tableRowValues(r.pg, a, status_), cls);
+    html += rowHtml(`${r.pg}:${r.idx}`, C.tableRowValues(r.pg, a, status_), cls, a.memo || "");
     (a.extra || []).forEach((e, k) => { html += rowHtml(`${r.pg}:${r.idx}:${k + 1}`, C.tableChildValues(r.pg, e, k + 1), "child"); });
   }
   html += "</tbody>";
@@ -1216,11 +1232,17 @@ function refreshTable() {
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
-function rowHtml(iid, vals, cls) {
+function rowHtml(iid, vals, cls, memo = null) {
   let h = `<tr data-iid="${iid}" class="${cls}">`;
+  let j = 0;
   C.TREE_COLS.forEach((c, i) => {
     const fix = i === 0 ? "fix1" : "";
-    h += `<td data-c="${c[0]}" class="${fix}">${esc(vals[i])}</td>`;
+    if (c[0] === "memo") {
+      if (memo === null) h += `<td data-c="memo"></td>`;
+      else h += `<td data-c="memo" class="memocell"><button class="memobtn${memo ? " on" : ""}" title="${esc(memo || "メモを入力")}">${memo ? "📝" : "＋"}</button></td>`;
+      return;
+    }
+    h += `<td data-c="${c[0]}" class="${fix}">${esc(vals[j++])}</td>`;
   });
   return h + "</tr>";
 }
@@ -1273,6 +1295,7 @@ function onTableClick(e) {
     await selectRow(pg, idx, k);
     const a = curAnn();
     if (!a) return;
+    if (cid === "memo") { if (k === 0) editMemo(a); return; }
     if (k >= 1) {
       if (cid === "com" && k <= a.extra.length) toggleArrowCommon(a.extra[k - 1]);
       else if (wasSel) tableEdit(iid, cid, td);
@@ -1646,6 +1669,43 @@ function setShootMode(v) {
   status(v ? "撮影モード ON: 番号を選んで、右下の「撮影」を押してください" : "撮影モード OFF");
 }
 
+/** 番号ごとのメモを入力する窓。ファイル名に使えない文字は入力した時点で取り除く */
+async function editMemo(a) {
+  const body = document.createElement("div");
+  const note = document.createElement("p");
+  note.textContent = `番号「${String(a.num).trim() || "(未入力)"}」のメモです。この番号の写真のファイル名にも入ります(${C.MEMO_MAX}文字まで)。`;
+  const inp = document.createElement("input");
+  inp.type = "text"; inp.className = "memo-input"; inp.value = a.memo || ""; inp.maxLength = C.MEMO_MAX * 2;
+  inp.setAttribute("enterkeyhint", "done");
+  const warn = document.createElement("p"); warn.className = "memo-warn";
+  inp.addEventListener("input", () => {
+    const { removed } = C.sanitizeMemo(inp.value);
+    // 入力中は前後の空白を残したまま、使えない文字だけ弾く
+    const kept = inp.value.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "");
+    if (kept !== inp.value) inp.value = kept;
+    const chars = Array.from(inp.value);
+    if (chars.length > C.MEMO_MAX) inp.value = chars.slice(0, C.MEMO_MAX).join("");
+    warn.textContent = removed ? "使えない文字( \\ / : * ? \" < > | )は入力できません" : (chars.length >= C.MEMO_MAX ? `${C.MEMO_MAX}文字までです` : "");
+  });
+  body.append(note, inp, warn);
+  setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  const r = await modal({
+    title: "メモ", body, row: true,
+    buttons: [
+      { label: "キャンセル", value: "cancel" },
+      { label: "消す", value: "clear", danger: true },
+      { label: "OK", value: "ok", primary: true },
+    ],
+  });
+  if (r === "cancel") return;
+  const text = r === "clear" ? "" : C.sanitizeMemo(inp.value).text;
+  if (text === (a.memo || "")) return;
+  pushUndo();
+  a.memo = text;
+  refreshTable();
+  status(text ? "メモを入れました" : "メモを消しました");
+}
+
 const pad2 = (n) => String(n).padStart(2, "0");
 function photoStamp(d = new Date()) {
   return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
@@ -1654,17 +1714,24 @@ function photoExt(file) {
   const m = { "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "image/heif": "heif", "image/webp": "webp" }[file.type];
   return m || IO.extOf(file.name) || "jpg";
 }
-/** 写真のファイル名: 日付+時刻+番号(例 20261129_121530_番号12.jpg) */
-function photoName(num, file, d = new Date()) {
+/** 写真のファイル名: 日付+時刻+番号(+メモ)(例 20261129_121530_番号12_入口.jpg) */
+function photoBase(num, memo, stamp) {
   const safe = String(num).trim().replace(/[\\/:*?"<>|\s]+/g, "_");
-  return `${photoStamp(d)}_番号${safe}.${photoExt(file)}`;
+  const m = C.sanitizeMemo(memo).text.replace(/\s+/g, "_");
+  return `${stamp}_番号${safe}${m ? "_" + m : ""}`;
+}
+function photoName(num, file, d = new Date(), memo = "") {
+  return `${photoBase(num, memo, photoStamp(d))}.${photoExt(file)}`;
 }
 
 function shoot() {
   if (!S.base) { alertBox("先に図面を開いてください。"); return; }
   const a = curAnn();
   if (!a || !String(a.num).trim()) { alertBox("先に、図面か表で番号を選んでください。\n選んだ番号の写真として保存します。"); return; }
+  if (!a.id) a.id = C.newId();
   S.shootNum = String(a.num);
+  S.shootId = a.id;
+  S.shootMemo = a.memo || "";
   $("#filePhoto").value = "";
   $("#filePhoto").click();
 }
@@ -1673,13 +1740,55 @@ async function onPhotoTaken(file) {
   if (!file) return;
   const num = S.shootNum;
   if (num == null) return;
-  let name = photoName(num, file), n = 1;
+  const d = new Date();
+  const stamp = photoStamp(d), ext = photoExt(file);
+  const base = photoBase(num, S.shootMemo, stamp);
+  let name = `${base}.${ext}`, n = 1;
   const exists = async (nm) => (await IO.idbList("photo:")).some((v) => v.name === nm);
   try {
-    while (await exists(name)) { n++; name = photoName(num, file).replace(/(\.[^.]+)$/, `-${n}$1`); }
-    await IO.idbSet("photo:" + name, { name, num, t: Date.now(), blob: file });
+    while (await exists(name)) { n++; name = `${base}-${n}.${ext}`; }
+    await IO.idbSet("photo:" + name, { name, num, memo: S.shootMemo, aid: S.shootId, stamp, t: d.getTime(), blob: file });
   } catch (e) { await alertBox("写真を保存できませんでした。\n" + (e && e.message ? e.message : e)); return; }
   status(`写真を保存しました: ${name}(メニュー → 写真を確認)`);
+}
+
+// 表の番号・メモを変えたら、アプリ内にある写真のファイル名も付け直す(注記の印 aid で結びつける)
+let photoSyncTimer = null, photoSyncBusy = false, photoSyncAgain = false;
+const photoSig = new Map(); // 注記の印 → 前回反映した「番号\0メモ」
+function schedulePhotoSync() {
+  clearTimeout(photoSyncTimer);
+  photoSyncTimer = setTimeout(syncPhotoNames, 500);
+}
+async function syncPhotoNames() {
+  if (photoSyncBusy) { photoSyncAgain = true; return; }
+  photoSyncBusy = true;
+  try {
+    const now = new Map();
+    for (const r of allRows()) if (r.a.id) now.set(r.a.id, { num: String(r.a.num).trim(), memo: r.a.memo || "" });
+    const changed = new Set();
+    for (const [id, v] of now) { if (photoSig.get(id) !== v.num + "\0" + v.memo) changed.add(id); }
+    if (!changed.size) return;
+    const list = await IO.idbList("photo:");
+    const taken = new Set(list.map((p) => p.name));
+    for (const ph of list) {
+      if (!ph.aid || !changed.has(ph.aid)) continue;
+      const v = now.get(ph.aid);
+      if (!v.num) continue; // 番号が空のときは、名前を変えない
+      const ext = IO.extOf(ph.name) || "jpg";
+      const base = photoBase(v.num, v.memo, ph.stamp || photoStamp(new Date(ph.t)));
+      let name = `${base}.${ext}`, n = 1;
+      if (name === ph.name) continue;
+      while (taken.has(name) && name !== ph.name) { n++; name = `${base}-${n}.${ext}`; }
+      await IO.idbSet("photo:" + name, { ...ph, name, num: v.num, memo: v.memo });
+      await IO.idbDelete("photo:" + ph.name);
+      taken.delete(ph.name); taken.add(name);
+    }
+    for (const id of changed) { const v = now.get(id); photoSig.set(id, v.num + "\0" + v.memo); }
+  } catch (e) { /* 反映できなくても、作業は止めない */ }
+  finally {
+    photoSyncBusy = false;
+    if (photoSyncAgain) { photoSyncAgain = false; schedulePhotoSync(); }
+  }
 }
 
 /** メニュー → 写真を確認: 撮った写真の一覧(このアプリの専用の保管場所)。1枚ずつ保存、まとめてZIPで保存、削除ができる */

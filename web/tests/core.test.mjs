@@ -200,3 +200,19 @@ test("sizeScaled / scaleAnn / aim / hitTest の k 対応", () => {
   assert.equal(C.hitTest([{ ...a, arrow: false, extra: [] }], near, 100, 1, null, 0, false, false, 2)?.part, "circle");
   assert.equal(C.hitTest([{ ...a, arrow: false, extra: [] }], near, 100, 1, null, 0, false, false, 1), null);
 });
+
+test("memo: 使えない文字を除き、20文字までにする", () => {
+  assert.deepEqual(C.sanitizeMemo(' 入口/左:\\ドア*? '), { text: "入口左ドア", removed: true });
+  assert.deepEqual(C.sanitizeMemo("a<b>c|d\"e\n"), { text: "abcde", removed: true });
+  assert.equal(C.sanitizeMemo("あ".repeat(30)).text.length, C.MEMO_MAX);
+  assert.deepEqual(C.sanitizeMemo("入口 左"), { text: "入口 左", removed: false });
+});
+
+test("ensureAnnExtras: memo と id を揃える", () => {
+  const pages = { 0: [{ num: "1", memo: "a/b" }, { num: "2", id: "keep" }] };
+  C.ensureAnnExtras(pages);
+  assert.equal(pages[0][0].memo, "ab");
+  assert.ok(pages[0][0].id.length > 5);
+  assert.equal(pages[0][1].id, "keep");
+  assert.equal(pages[0][1].memo, "");
+});

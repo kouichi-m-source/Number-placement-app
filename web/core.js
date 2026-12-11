@@ -28,10 +28,37 @@ export const MAX_SIDE = 16384;
 
 // 表の列: [id, 見出し(1行目), 見出し(2行目), 幅]
 export const TREE_COLS = [
-  ["num", "番号", "", 58], ["st", "状態", "", 50], ["pg", "頁", "", 38], ["com", "共通", "", 46],
+  ["num", "番号", "", 58], ["memo", "メモ", "", 46], ["st", "状態", "", 50], ["pg", "頁", "", 38], ["com", "共通", "", 46],
   ["fs", "文字", "(px)", 52], ["ln", "長さ", "(px)", 52], ["wd", "太さ", "(px)", 52], ["arw", "矢印", "", 46],
   ["ang", "角度", "", 54], ["ct", "数字色", "", 60], ["cc", "〇色", "", 60], ["ca", "矢印色", "", 64],
 ];
+
+// ---------------------------------------------------------------- メモ ---
+/** メモの最大文字数(写真のファイル名に入るので短く) */
+export const MEMO_MAX = 20;
+/** ファイル名に使えない文字(\\ / : * ? " < > |)と、改行などの制御文字 */
+const MEMO_BAD = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
+/** メモ入力から使えない文字を取り除き、前後の空白を削って、最大文字数で切る。 { text, removed(取り除いた文字があったか) } */
+export function sanitizeMemo(raw) {
+  const s = String(raw == null ? "" : raw);
+  const cleaned = s.replace(MEMO_BAD, "");
+  const text = Array.from(cleaned.trim()).slice(0, MEMO_MAX).join("");
+  return { text, removed: cleaned.length !== s.length };
+}
+/** 注記を見分ける目に見えない印(写真と結びつけるため) */
+export function newId() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+/** 読み込んだ注記に、メモ(使えない文字を除く)と印(id)を揃える。Win版にはない項目なので、形式の変換(migrateLoaded)とは分けてある */
+export function ensureAnnExtras(pages) {
+  for (const lst of Object.values(pages)) {
+    for (const a of lst) {
+      a.memo = typeof a.memo === "string" ? sanitizeMemo(a.memo).text : "";
+      if (typeof a.id !== "string" || !a.id) a.id = newId();
+    }
+  }
+}
 
 // ---------------------------------------------------------------- 小道具 ---
 /** Python の round()(偶数丸め)と同じ結果にする。ファイルの互換のため */

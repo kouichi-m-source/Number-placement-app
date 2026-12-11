@@ -24,6 +24,12 @@ label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap
 .btn.sq { min-width: 40px; padding: 0 6px; }
 .btn.on { background: #2f7fd8; color: #fff; border-color: #1f5fa8; }
 .btn.primary { background: linear-gradient(#4a93e6, #2f7fd8); color: #fff; border-color: #1f5fa8; }
+.memobtn { min-width: 36px; min-height: 30px; padding: 0 4px; border: 1px solid #b8b8c0; border-radius: 6px; background: #f2f2f5; color: #888; font-size: 14px; cursor: pointer; }
+.memobtn.on { background: #ffe9a8; border-color: #d4a017; color: #6b4e00; }
+@media (pointer: coarse) { .memobtn { min-height: 38px; min-width: 42px; } }
+.memocell { text-align: center; padding: 1px 2px; }
+.memo-input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; border: 1px solid #b8b8c0; border-radius: 6px; margin: 0 0 6px; }
+.memo-warn { min-height: 1.2em; color: #c0392b; font-size: 13px; margin: 0 0 8px; }
 .btn.danger { background: linear-gradient(#e85a50, #d33a30); color: #fff; border-color: #a82820; }
 .btn:disabled { opacity: .45; }
 @media (pointer: coarse) { .btn { min-height: 42px; } }
