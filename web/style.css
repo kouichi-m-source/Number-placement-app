@@ -33,7 +33,11 @@ label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap
 .btn.danger { background: linear-gradient(#e85a50, #d33a30); color: #fff; border-color: #a82820; }
 .btn:disabled { opacity: .45; }
 @media (pointer: coarse) { .btn { min-height: 42px; } }
-.colorbtn { min-width: 46px; padding: 0 4px; }
+.colorbtn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; white-space: nowrap; overflow: hidden; }
+@media (pointer: coarse) { .colorbtn { width: 42px; height: 42px; min-width: 42px; min-height: 42px; } }
+/* 共通ステータス〜更新を囲む、くぼんだ丸いカプセル。「更新」は右端のD型で、カプセルの縁の一部になる */
+.capsule { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; padding: 4px 0 4px 16px; background: #e4e4e9; border: 1px solid #b4b4ba; border-radius: 999px; box-shadow: inset 0 2px 5px rgba(0,0,0,.22), inset 0 -1px 0 rgba(255,255,255,.7); overflow: hidden; }
+.capsule .btn.apply { align-self: stretch; margin: -4px 0 -4px 4px; min-height: 0; padding: 0 18px 0 14px; border-width: 0 0 0 1px; border-radius: 0 999px 999px 0; }
 input[type=number], input[type=text], select {
   font: inherit; font-size: 16px; min-height: 36px; padding: 0 6px; border: 1px solid #b4b4ba; border-radius: 6px; background: #fff; color: #222;
   -webkit-user-select: text; user-select: text;
@@ -146,3 +150,11 @@ input[type=number], input[type=text], select {
 .pempty { padding: 18px; text-align: center; color: #666; }
 
 [hidden] { display: none !important; }
+
+/* iPadの縦向きなど、幅がせまいときは、カプセルが2段にならないよう詰める */
+@media (max-width: 900px) {
+  .capsule { gap: 4px 4px; padding-left: 10px; font-size: 13px; }
+  .capsule label { gap: 2px; }
+  #bar2 .capsule input[type=number] { width: 46px; }
+  .capsule .btn.apply { padding: 0 14px 0 10px; }
+}

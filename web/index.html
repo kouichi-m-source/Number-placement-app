@@ -41,14 +41,16 @@
     <button class="btn" id="btnHelp">使い方</button>
   </div>
   <div id="bar2" class="bar">
-    <b>共通ステータス</b>
-    <label>文字サイズ <input id="pFs" type="number" inputmode="decimal" min="4" max="500" step="2"></label>
-    <label>矢印の長さ <input id="pLen" type="number" inputmode="decimal" min="0" max="10000" step="5"></label>
-    <label>矢印の太さ <input id="pWid" type="number" inputmode="decimal" min="0.5" max="200" step="0.5"></label>
-    <label>数字色 <button class="btn colorbtn" id="cText"></button></label>
-    <label>〇の枠色 <button class="btn colorbtn" id="cCircle"></button></label>
-    <label>矢印色 <button class="btn colorbtn" id="cArrow"></button></label>
-    <button class="btn primary" id="btnApply">更新</button>
+    <div id="commonCap" class="capsule">
+      <b>共通ステータス</b>
+      <label>文字サイズ <input id="pFs" type="number" inputmode="decimal" min="4" max="500" step="2"></label>
+      <label>矢印の長さ <input id="pLen" type="number" inputmode="decimal" min="0" max="10000" step="5"></label>
+      <label>矢印の太さ <input id="pWid" type="number" inputmode="decimal" min="0.5" max="200" step="0.5"></label>
+      <label>数字色 <button class="btn colorbtn" id="cText"></button></label>
+      <label>〇の枠色 <button class="btn colorbtn" id="cCircle"></button></label>
+      <label>矢印色 <button class="btn colorbtn" id="cArrow"></button></label>
+      <button class="btn apply" id="btnApply">更新</button>
+    </div>
     <span id="pending"></span>
     <span class="grow"></span>
     <label>次の番号 <input id="vNext" type="number" inputmode="numeric" min="0" max="99999" step="1"></label>

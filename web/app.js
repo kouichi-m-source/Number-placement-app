@@ -816,7 +816,7 @@ async function exportAll() {
   if (!S.base) return;
   try {
     const { files, note, stem, total } = await renderAllPages();
-    const res = await IO.deliver(IO.buildZip(files), `${stem}_注記.zip`, { share: IO.isTouchDevice() });
+    const res = await IO.deliver(IO.buildZip(files), `番号配置_${photoStamp().slice(0, 8)}.zip`, { share: IO.isTouchDevice() });
     status(res === "cancel" ? "書き出しをやめました" : `${total}ページをZIPで書き出しました${note}`);
   } catch (e) { await alertBox("書き出せませんでした。\n" + e.message); }
 }
@@ -829,7 +829,7 @@ async function exportAllWithPhotos() {
     status("写真を集めています…");
     const photos = (await IO.idbList("photo:")).sort((p, q) => (p.name < q.name ? -1 : 1));
     for (const ph of photos) files.push({ name: `撮影画像/${ph.name}`, bytes: new Uint8Array(await ph.blob.arrayBuffer()) });
-    const res = await IO.deliver(IO.buildZip(files), `${stem}_注記_写真つき.zip`, { share: IO.isTouchDevice() });
+    const res = await IO.deliver(IO.buildZip(files), `番号配置_${photoStamp().slice(0, 8)}.zip`, { share: IO.isTouchDevice() });
     status(res === "cancel" ? "書き出しをやめました" : `${total}ページと写真${photos.length}枚をZIPで書き出しました${photos.length ? "" : "(撮影した写真はありませんでした)"}${note}`);
   } catch (e) { await alertBox("書き出せませんでした。\n" + e.message); }
 }
