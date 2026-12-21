@@ -733,7 +733,22 @@ export function cleanGpsPair(raw) {
   };
   const p1 = pick(raw.p1), p2 = pick(raw.p2);
   if (!p1 || !p2 || !makeGeoMap(p1, p2)) return null;
-  return { p1, p2 };
+  const out = { p1, p2 };
+  if (finite(raw.w) && finite(raw.h) && raw.w > 0 && raw.h > 0) { out.w = raw.w; out.h = raw.h; } // 登録したときの図面の大きさ(元の大きさ、px)
+  return out;
+}
+
+/** 他のページの登録を、W×H の図面でどう使えるか: "same"(同じ大きさ)/"ratio"(縦横比が同じ)/"other" */
+export function gpsReuseKind(pair, W, H) {
+  if (!pair || !(pair.w > 0) || !(pair.h > 0)) return "other";
+  if (pair.w === W && pair.h === H) return "same";
+  return Math.abs(pair.w / pair.h / (W / H) - 1) < 0.005 ? "ratio" : "other";
+}
+/** 登録の図面上の位置(x,y)を、W×H の図面の大きさに直す(縦横比が同じ前提) */
+export function scaleGpsPair(pair, W, H) {
+  const k = pair.w > 0 ? W / pair.w : 1;
+  const m = (q) => ({ ...q, x: q.x * k, y: q.y * k });
+  return { p1: m(pair.p1), p2: m(pair.p2), w: W, h: H };
 }
 
 /** 登録の保存先の名前: 図面の番号とそのページ("2:0")。ページの入れ替えをしても、登録が付いて回る */

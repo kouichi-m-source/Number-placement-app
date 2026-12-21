@@ -18,7 +18,7 @@ const S = {
   view: { z: 1, tx: 0, ty: 0 },
   annotName: null, fileHandle: null, pickedHandles: new Map(), dirty: false, undo: [], redo: [],
   paper: { size: "A4", orient: "横", margin: "10", dpi: "200" },
-  sortMode: 0, placeMode: true, shootMode: false, shootNum: null,
+  sortMode: 0, placeMode: true, shootNum: null,
   pend: { font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
   drag: null, pointers: new Map(), gesture: null, ghost: null, lastTap: null, lp: null, menuAt: 0,
   touch: false, editing: null, rowLP: null, savedBackup: false,
@@ -401,6 +401,7 @@ async function goPage(n) {
   if (tok !== S.pageTok) return;
   S.curPage = n;
   S.base = base;
+  { const e0 = S.order[n], pr = S.gps.get(C.gpsKey(e0.s, e0.p)); if (pr && !(pr.w > 0)) { pr.w = base.W; pr.h = base.H; } } // 古い登録に、図面の大きさを補う
   S.sel = null; S.selArrow = 0;
   $("#pageLabel").textContent = `${n + 1} / ${pageCount()}`;
   $("#empty").hidden = true;
@@ -1588,6 +1589,36 @@ function setTableVisible(v) {
   status(v ? "表を表示しました" : "表を隠しました(図面が広く表示されます。メニュー行の「表」で戻せます)");
 }
 
+/** 表を、メニュー行の「表」ボタンへ縮めて閉じる/ボタンから広げて開く(アニメーション付き) */
+function toggleTableAnimated(v) {
+  const panel = $("#panel"), btn = $("#btnTblOpen");
+  if (panel.dataset.anim) return;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const xf = (a, b) => `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.width / a.width}, ${b.height / a.height})`;
+  if (!v) {
+    if (!S.showTable) return;
+    const a = panel.getBoundingClientRect();
+    btn.hidden = false;
+    const b = btn.getBoundingClientRect();
+    if (reduce || !panel.animate || !a.width) { setTableVisible(false); return; }
+    panel.dataset.anim = "1";
+    btn.style.opacity = "0";
+    panel.style.transformOrigin = "0 0";
+    const an = panel.animate([{ transform: "none", opacity: 1 }, { transform: xf(a, b), opacity: 0.15 }], { duration: 240, easing: "ease-in" });
+    an.onfinish = an.oncancel = () => { delete panel.dataset.anim; panel.style.transformOrigin = ""; btn.style.opacity = ""; setTableVisible(false); };
+  } else {
+    if (S.showTable) return;
+    const b = btn.getBoundingClientRect();
+    setTableVisible(true);
+    const a = panel.getBoundingClientRect();
+    if (reduce || !panel.animate || !a.width) return;
+    panel.dataset.anim = "1";
+    panel.style.transformOrigin = "0 0";
+    const an = panel.animate([{ transform: xf(a, b), opacity: 0.15 }, { transform: "none", opacity: 1 }], { duration: 240, easing: "ease-out" });
+    an.onfinish = an.oncancel = () => { delete panel.dataset.anim; panel.style.transformOrigin = ""; };
+  }
+}
+
 // ------------------------------------------------------ 共通ステータス欄のしまう・出す ---
 /** 共通ステータスの欄を「保存」の右のボタンへ縮めてしまう/ボタンから元の位置へ広げる(アニメーション付き) */
 function setCommonCollapsed(v) {
@@ -1761,15 +1792,7 @@ function setPlaceMode(v, quiet = false) {
   if (!quiet) status("新規配置 " + (v ? "ON(ダブルタップで番号を置きます)" : "OFF"));
 }
 
-// ------------------------------------------------------------ 撮影モード ---
-/** 撮影モード: 右下に「カメラ起動」ボタンを出す(表の表示・非表示に関係なく同じ位置)。番号を選んで押すと、その番号の写真を撮る */
-function setShootMode(v) {
-  S.shootMode = v;
-  $("#btnShootMode").classList.toggle("on", v);
-  updateShutter();
-  status(v ? "撮影モード ON: 番号を選んで、右下の「カメラ起動」を押してください" : "撮影モード OFF");
-}
-
+// ------------------------------------------------------------ カメラ起動 ---
 /** 番号ごとのメモを入力する窓。ファイル名に使えない文字は入力した時点で取り除く */
 async function editMemo(a) {
   const body = document.createElement("div");
@@ -1879,15 +1902,9 @@ function setGpsEnabled(v, quiet = false) {
   try { localStorage.setItem(GPS_PREF_KEY, v ? "1" : "0"); } catch (e) { /* 保存できなくても動く */ }
   if (!v) { cancelRegistration(true); stopFollow(); }
   $("#btnGps").hidden = !v;
-  updateShutter();
   renderGpsBar();
   requestDraw();
-  if (!quiet) status(v ? "GPS機能を使用する: ON(「撮影モード」の横に「GPS」ボタンが出ました)" : "GPS機能を使用する: OFF(GPSボタンを隠しました。2点の登録は残ります)");
-}
-
-/** 右下の「カメラ起動」ボタンは、撮影モードのとき、またはGPSで現在地を追っているときに出す */
-function updateShutter() {
-  $("#btnShutter").hidden = !(S.shootMode || (S.gpsOn && !!S.follow));
+  if (!quiet) status(v ? "GPS機能を使用する: ON(「カメラ起動」の横に「GPS」ボタンが出ました)" : "GPS機能を使用する: OFF(GPSボタンを隠しました。2点の登録は残ります)");
 }
 
 const curGpsKey = () => { const e = S.order[S.curPage]; return e ? C.gpsKey(e.s, e.p) : null; };
@@ -1944,7 +1961,7 @@ function startFollow() {
   const f = { watchId: null, fix: null, lat: null, lon: null, heading: null, src: "", paused: false, err: "" };
   f.watchId = navigator.geolocation.watchPosition((p) => onFix(f, p), (e) => onFixErr(f, e), { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
   S.follow = f;
-  updateShutter(); renderGpsBar(); requestDraw();
+  renderGpsBar(); requestDraw();
   return true;
 }
 function stopFollow() {
@@ -1952,7 +1969,7 @@ function stopFollow() {
   if (!f) return;
   try { navigator.geolocation.clearWatch(f.watchId); } catch (e) { /* なし */ }
   S.follow = null;
-  updateShutter(); renderGpsBar(); requestDraw();
+  renderGpsBar(); requestDraw();
 }
 function resumeFollow() {
   if (!S.follow) return;
@@ -2057,14 +2074,14 @@ function placeGpsBar() {
 function renderGpsBar() {
   const bar = $("#gpsBar");
   const f = S.follow, r = S.reg;
-  $("#btnGps").classList.toggle("on", !!(S.gpsOn && (f || r))); // 撮影モードと同じく、GPSを使っている間は青(追従を止めている間も)
+  $("#btnGps").classList.toggle("on", !!(S.gpsOn && (f || r))); // GPSを使っている間は青(追従を止めている間も)
   placeGpsBar();
   if (!S.gpsOn || (!f && !r)) { bar.hidden = true; bar.innerHTML = ""; return; }
   const btn = (act, label, cls = "") => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
   let btns;
   if (r) {
     if (r.sampling) btns = btn("abort", "取得を中止");
-    else btns = (r.cand ? btn("get", "ここで取得", "primary") : "") + (r.step === 2 ? btn("again", "1点目からやり直す") : "") + btn("cancelReg", "やめる");
+    else btns = (r.cand ? btn("get", r.reuse ? "この点で決定" : "ここで取得", "primary") : "") + (r.step === 2 ? btn("again", "1点目からやり直す") : "") + btn("cancelReg", "やめる");
   } else if (f.paused) btns = btn("resume", "追従に戻す", "primary") + btn("stop", "GPS停止");
   else btns = btn("stop", "GPS停止");
   bar.innerHTML = `<span class="gpsinfo" id="gpsInfo"></span>${btns}`;
@@ -2080,6 +2097,7 @@ function updateGpsInfo() {
   if (r) {
     const n = r.step;
     if (r.sampling) html = `<b>${n}点目</b> 位置を取得中… ${Math.min(10, Math.floor(r.sampling.sec))}/10秒 ・ 誤差 ${accText(r.sampling.acc)}(動かずに待ってください)`;
+    else if (r.reuse) html = !r.cand ? `<b>${n}点目(全2点)</b>: ページ${r.reuse.page + 1}の${n}点目と同じ場所を、図面でタップしてください` : `<b>${n}点目(全2点)</b>: 印の場所でよければ「この点で決定」(タップし直せば選び直せます)`;
     else if (!r.cand) html = `<b>${n}点目(全2点)</b>: 図面で、位置のわかる場所をタップしてください${n === 2 ? "(1点目から離れた場所ほどよい)" : ""}`;
     else html = `<b>${n}点目(全2点)</b>: 印の場所に立って「ここで取得」を押してください(タップし直せば選び直せます)`;
   } else if (f) {
@@ -2109,11 +2127,11 @@ function onGpsBarClick(e) {
 }
 
 // ---- 2点の登録 ----
-function startRegistration() {
-  S.reg = { page: S.curPage, step: 1, cand: null, pts: [], sampling: null, cancelSample: null };
+function startRegistration(reuse = null) {
+  S.reg = { page: S.curPage, step: 1, cand: null, pts: [], sampling: null, cancelSample: null, reuse };
   S.ghost = null;
   renderGpsBar(); requestDraw();
-  status("GPSの2点登録: 1点目の位置を、図面でタップしてください");
+  status(reuse ? `GPSの2点登録(ページ${reuse.page + 1}の緯度経度を使います): 1点目の位置を、図面でタップしてください` : "GPSの2点登録: 1点目の位置を、図面でタップしてください");
 }
 function restartRegistration() {
   const r = S.reg;
@@ -2181,6 +2199,15 @@ function sampleGps(r) {
 async function regGet() {
   const r = S.reg;
   if (!r || !r.cand || r.sampling) return;
+  if (r.reuse) { // 他のページの緯度経度を使う: 現地での取得はしない
+    const q = r.reuse.pair[r.step === 1 ? "p1" : "p2"];
+    const pt = { x: r.cand.x, y: r.cand.y, lat: q.lat, lon: q.lon };
+    if (Number.isFinite(q.acc)) pt.acc = q.acc;
+    r.pts.push(pt);
+    if (r.step === 1) { r.step = 2; r.cand = null; renderGpsBar(); requestDraw(); status("1点目を決めました。2点目は、ページ" + (r.reuse.page + 1) + "の2点目と同じ場所をタップしてください"); return; }
+    await finishRegistration(r);
+    return;
+  }
   const err = geoSupportError();
   if (err) { alertBox(err); return; }
   r.sampling = { sec: 0, acc: null };
@@ -2229,12 +2256,25 @@ async function finishRegistration(r) {
     if (ans !== "ok") { restartRegistration(); return; }
   }
   const e = S.order[r.page];
-  S.gps.set(C.gpsKey(e.s, e.p), { p1, p2 });
+  S.gps.set(C.gpsKey(e.s, e.p), { p1, p2, w: S.base.W, h: S.base.H });
   S.reg = null;
   setDirty(true);
   startFollow();
   renderGpsBar(); requestDraw();
   status(`2点を登録しました(2点の間 約${Math.round(map.meters)}m、図面の1mは約${(Math.round(C.pxPerMeter(map) * 10) / 10)}px)。次の番号が現在地として動きます`);
+}
+
+/** このページ以外で登録のあるページ。使いやすい順(同じ大きさ → 縦横比が同じ → それ以外) */
+function gpsOtherPages() {
+  if (!S.base) return [];
+  const rank = { same: 0, ratio: 1, other: 2 };
+  const out = [];
+  S.order.forEach((e, i) => {
+    if (i === S.curPage) return;
+    const pair = S.gps.get(C.gpsKey(e.s, e.p));
+    if (pair) out.push({ page: i, pair, kind: C.gpsReuseKind(pair, S.base.W, S.base.H) });
+  });
+  return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.page - b.page);
 }
 
 /** 「GPS」ボタン: 登録がなければ2点登録、あれば 追従の開始・停止 / 登録のし直し・消去 */
@@ -2256,6 +2296,35 @@ async function onGpsButton() {
     else if (ans === "redo") startRegistration();
     else if (ans === "clear") { S.gps.delete(curGpsKey()); setDirty(true); renderGpsBar(); requestDraw(); status("このページのGPS登録を消しました"); }
     return;
+  }
+  // 他のページに登録があるときは、それを使えるか聞く(1F・2Fのように、同じ位置関係の図面向け)
+  const srcs = gpsOtherPages();
+  if (srcs.length) {
+    const b = srcs[0], n = b.page + 1;
+    const buttons = [];
+    if (b.kind === "same") buttons.push({ label: `ページ${n}の登録をそのまま使う(同じ大きさ)`, value: "copy", primary: true });
+    else if (b.kind === "ratio") buttons.push({ label: `ページ${n}の登録を拡大・縮小して使う(縦横比が同じ)`, value: "copy", primary: true });
+    buttons.push({ label: `ページ${n}の緯度経度を使い、図面の2点をタップだけで登録`, value: "reuse", primary: !buttons.length });
+    buttons.push({ label: "現地で2点を測って登録", value: "new" }, { label: "キャンセル", value: null });
+    const same = b.kind !== "other";
+    const pick = await modal({
+      title: "他のページの登録を使いますか?",
+      message: `このページにはGPSの登録がありません。ページ${n}には登録があります。\n\n` + (same
+        ? "同じ建物の同じ範囲を描いた図面(1階と2階など)なら、そのまま使えます。範囲や縮尺が違う図面では、番号がずれた場所に出るので、下の「タップだけで登録」を選んでください。"
+        : "このページは、ページ" + n + "と図面の大きさが違います。現地を回り直さなくても、ページ" + n + "と同じ2か所を、このページの図面でタップすれば登録できます。"),
+      buttons,
+    });
+    if (pick === null || pick === undefined) return;
+    if (pick === "copy") {
+      const e = S.order[S.curPage];
+      S.gps.set(C.gpsKey(e.s, e.p), C.scaleGpsPair(b.pair, S.base.W, S.base.H));
+      setDirty(true);
+      startFollow();
+      renderGpsBar(); requestDraw();
+      status(`ページ${n}の登録を使います。次の番号が現在地として動きます`);
+      return;
+    }
+    if (pick === "reuse") { startRegistration(b); return; }
   }
   const ans = await modal({
     title: "GPSの2点登録",
@@ -2352,7 +2421,7 @@ async function showPhotos() {
     urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
     body.innerHTML = "";
     const msg = document.createElement("p");
-    msg.textContent = list.length ? `${list.length} 枚。名前は「日付_時刻_番号○.jpg」です。「保存」でファイルとして取り出せます。` : "まだ写真がありません。「撮影モード」をONにして撮影してください。";
+    msg.textContent = list.length ? `${list.length} 枚。名前は「日付_時刻_番号○.jpg」です。「保存」でファイルとして取り出せます。` : "まだ写真がありません。「カメラ起動」で撮影してください。";
     if (!list.length) { body.appendChild(msg); return; }
     const head = document.createElement("div");
     head.className = "phead";
@@ -2428,11 +2497,12 @@ const HELP_STEPS = [
   ["5. 共通ステータスを決める", ["文字サイズ・矢印の長さと太さ・色を決めて「更新」を押すと、「共通」にしている番号すべてに反映されます。", "表の「共通」列をタップして OFF にすると、その番号だけ個別の値にできます。"]],
   ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "番号の欄には、連番や複数の番号も書けます。「3,4」(カンマ区切り)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。重複・欠番の判定は、番号ごとに行われます。3桁以上や複数の番号の〇は、横に長い楕円になります。",
    "「表を閉じる」ボタンで表を隠し、図面を広く使えます(閉じている間はメニュー行の「表」で戻します)。"]],
-  ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「カメラ起動」ボタンが出ます(青くなります)。", "番号を選んで「カメラ起動」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
-  ["8. GPSで現在地に番号を出す", ["メニュー → 「GPS機能を使用する」をONにすると、「撮影モード」の横に「GPS」ボタンが出ます(最初はOFFです)。GPSを使っている間(追従を止めている間も)、ボタンは青くなります。案内と操作ボタンは、右の表の上に出ます。",
+  ["7. 写真を撮る(カメラ起動)", ["番号を選んで、上の「カメラ起動」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
+  ["8. GPSで現在地に番号を出す", ["メニュー → 「GPS機能を使用する」をONにすると、「カメラ起動」の横に「GPS」ボタンが出ます(最初はOFFです)。GPSを使っている間(追従を止めている間も)、ボタンは青くなります。案内と操作ボタンは、右の表の上に出ます。",
    "「GPS」を押すと、そのページで2点を登録します。図面の上で位置のわかる場所をタップし、その場所に立って「ここで取得」を押します。2か所とも行うと、図面上に現在地が出ます。2点はできるだけ離れた場所にすると、向きのずれが小さくなります。",
-   "登録すると、「次の番号」が現在地として図面の上を動きます(青い円は、GPSの誤差の範囲です)。右下の「カメラ起動」を押すと、その場所・向きで番号が置かれ、カメラが開きます。",
+   "登録すると、「次の番号」が現在地として図面の上を動きます(青い円は、GPSの誤差の範囲です)。上の「カメラ起動」を押すと、その場所・向きで番号が置かれ、カメラが開きます。",
    "動いている番号をタップすると、その場に置かれて追従が止まり、位置や矢印の向きを手で直せます。直したら「カメラ起動」か、「追従に戻す」を押します。手で動かしても、最初の2点の登録は変わりません。",
+   "他のページに登録があるときは、「GPS」を押すと、その登録を使えます(1階・2階のように同じ位置関係の図面は、そのまま使うか拡大・縮小、大きさの違う図面は、同じ2か所をタップするだけで登録できます)。",
    "登録は編集ファイル(.annot)に保存されます。スマホのGPSは数m〜10m以上ずれることがあり、向きも、歩いているときは進行方向、止まっているときはコンパス(鉄骨の近くではずれます)です。位置情報は https で開いたページでだけ使えます。"]],
   ["9. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "「出力」ボタン: 全ページのPNGと、撮影した写真を、1つのZIPにまとめます。メニューには「表示ページ出力」(いま見ているページのPNG)、「全ページ出力」(全ページのPNGをZIPに)、「全ページ+撮影画像出力」(出力ボタンと同じ)があります。用紙設定のとおりに画像にします。"]],
 ];
@@ -2458,13 +2528,12 @@ function bind() {
   $("#btnAdd").onclick = () => addFiles();
   $("#btnEdit").onclick = (e) => showMenuBelow(e.currentTarget, menuItems());
   $("#btnHelp").onclick = showHelp;
-  $("#btnShootMode").onclick = () => setShootMode(!S.shootMode);
-  $("#btnShutter").onclick = onShutter;
+  $("#btnShootMode").onclick = onShutter;
   $("#btnGps").onclick = onGpsButton;
   $("#gpsBar").addEventListener("click", onGpsBarClick);
   $("#filePhoto").addEventListener("change", (e) => onPhotoTaken(e.target.files && e.target.files[0]));
-  $("#btnTblOpen").onclick = () => setTableVisible(true);
-  $("#btnTblClose").onclick = () => setTableVisible(false);
+  $("#btnTblOpen").onclick = () => toggleTableAnimated(true);
+  $("#btnTblClose").onclick = () => toggleTableAnimated(false);
   $("#btnCapClose").onclick = () => setCommonCollapsed(true);
   $("#btnCapOpen").onclick = () => setCommonCollapsed(false);
   $("#btnOpen2").onclick = () => openFiles();
