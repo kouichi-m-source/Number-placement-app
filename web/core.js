@@ -11,9 +11,9 @@ export const PALETTE = [
   ["水色", "#00B4F0"], ["桃", "#FF50A0"], ["灰", "#808080"], ["茶", "#804000"],
 ];
 export const COLOR_FIELDS = [["c_text", "数字"], ["c_circle", "〇の枠"], ["c_arrow", "矢印"]];
-export const COMMON_KEYS = ["font_size", "length", "width", "c_text", "c_circle", "c_arrow"];
+export const COMMON_KEYS = ["font", "bold", "font_size", "length", "width", "c_text", "c_circle", "c_arrow"];
 export const ARROW_KEYS = ["length", "width", "c_arrow"];
-export const COMMON_CELLS = { fs: "font_size", ln: "length", wd: "width", ct: "c_text", cc: "c_circle", ca: "c_arrow" };
+export const COMMON_CELLS = { fn: "font", bd: "bold", fs: "font_size", ln: "length", wd: "width", ct: "c_text", cc: "c_circle", ca: "c_arrow" };
 export const CLAMPS = { font_size: [4, 500], length: [0, 10000], width: [0.5, 200] };
 
 export const NO_PAPER = "図面サイズのまま";
@@ -26,11 +26,36 @@ export const DPIS = ["150", "200", "300"];
 export const MAX_PIXELS = 16000000;
 export const MAX_SIDE = 16384;
 
+// 数字のフォント: [キー, 名前, CSSのfont-family, 桁の幅の目安(ゴシック=1)]。どの端末にもある書体を、なければ次の書体へ、の順に並べる
+export const FONT_LIST = [
+  ["gothic", "ゴシック", 'Arial, "Helvetica Neue", Helvetica, "Hiragino Sans", "Noto Sans JP", sans-serif', 1],
+  ["kaku", "角ゴシック", '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Noto Sans JP", sans-serif', 1],
+  ["maru", "丸ゴシック", '"Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "M PLUS Rounded 1c", "Yu Gothic", "Noto Sans JP", sans-serif', 1.05],
+  ["futo", "太ゴシック", '"Arial Black", "Helvetica Neue", Impact, "Noto Sans JP", sans-serif', 1.2],
+  ["mincho", "明朝", '"Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", "Noto Serif JP", serif', 0.92],
+  ["serif", "セリフ", '"Times New Roman", Times, "Liberation Serif", serif', 0.9],
+  ["mono", "等幅", '"Courier New", Menlo, Consolas, "Liberation Mono", monospace', 1.08],
+  ["hand", "手書き風", '"Chalkboard SE", "Bradley Hand", "Comic Sans MS", "Segoe Print", cursive', 1],
+  ["script", "筆記体風", '"Snell Roundhand", "Brush Script MT", "Segoe Script", "Apple Chancery", cursive', 1],
+];
+export const FONT_KEYS = FONT_LIST.map((f) => f[0]);
+export function fontInfo(key) {
+  return FONT_LIST.find((f) => f[0] === key) || FONT_LIST[0];
+}
+export function fontName(key) {
+  return fontInfo(key)[1];
+}
+/** 注記の数字の canvas 用 font 指定。古い注記(font・boldの項目なし)は、ゴシック・太字 */
+export function annFont(a, sizePx) {
+  return `${a.bold === false ? "" : "bold "}${Math.max(1, sizePx)}px ${fontInfo(a.font)[2]}`;
+}
+
 // 表の列: [id, 見出し(1行目), 見出し(2行目), 幅]
 export const TREE_COLS = [
   ["num", "番号", "", 58], ["memo", "メモ", "", 46], ["st", "状態", "", 50], ["pg", "頁", "", 38], ["com", "共通", "", 46],
   ["fs", "文字", "(px)", 52], ["ln", "長さ", "(px)", 52], ["wd", "太さ", "(px)", 52], ["arw", "矢印", "", 46],
   ["ang", "角度", "", 54], ["ct", "数字色", "", 60], ["cc", "〇色", "", 60], ["ca", "矢印色", "", 64],
+  ["fn", "フォント", "", 84], ["bd", "太字", "", 46],
 ];
 
 // ---------------------------------------------------------------- メモ ---
@@ -88,7 +113,7 @@ export function clone(o) {
 
 // -------------------------------------------------------- 注記データ操作 ---
 export function defaultCommon() {
-  return { font_size: 28.0, length: 80.0, width: 4.0, c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" };
+  return { font: "gothic", bold: true, font_size: 28.0, length: 80.0, width: 4.0, c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" };
 }
 
 export function isPlaced(a) {
@@ -141,6 +166,8 @@ export function applyCommonToPages(pages, common) {
 
 export function clampCommon(vals) {
   const out = { ...vals };
+  out.font = FONT_KEYS.includes(out.font) ? out.font : "gothic";
+  out.bold = out.bold !== false;
   for (const [k, [lo, hi]] of Object.entries(CLAMPS)) out[k] = Math.min(hi, Math.max(lo, Number(out[k])));
   return out;
 }
@@ -153,6 +180,8 @@ export function migrateLoaded(data) {
   if (data.common && typeof data.common === "object" && !Array.isArray(data.common)) {
     common = defaultCommon();
     for (const k of COMMON_KEYS) if (k in data.common) common[k] = data.common[k];
+    common.font = FONT_KEYS.includes(common.font) ? common.font : "gothic";
+    common.bold = common.bold !== false;
     for (const lst of Object.values(pages)) {
       for (const a of lst) {
         setdefault(a, "common", true);
@@ -181,6 +210,8 @@ export function migrateLoaded(data) {
       setdefault(a, "x", null);
       setdefault(a, "y", null);
       setdefault(a, "num", "");
+      if (!FONT_KEYS.includes(a.font)) a.font = "gothic";
+      a.bold = a.bold !== false;
       if (isPlaced(a)) {
         if (a.arrow == null) a.arrow = true;
         if (a.angle == null) a.angle = DEFAULT_ANGLE;
@@ -210,6 +241,11 @@ export function tableRowValues(pg, a, status = "") {
     fmtG(round1(a.font_size)), fmtG(round1(a.length)), fmtG(round2(a.width)),
     placed ? (a.arrow ? "☑" : "☐") : "", placed ? fmtG(round1(a.angle)) : "",
     colorName(a.c_text), colorName(a.c_circle), colorName(a.c_arrow)];
+}
+
+/** 表の右端に足す2列(フォント・太字)の表示値 */
+export function tableFontValues(a) {
+  return [fontName(a.font), a.bold === false ? "☐" : "☑"];
 }
 
 export function tableChildValues(pg, e, k) {
@@ -265,7 +301,7 @@ export function textWidthEm(s) {
 /** 〇(楕円)の横・縦の半径 [rx, ry]。1〜2桁は円。それより長い番号は、高さは2桁のままで横にだけ伸びる楕円になる。 */
 export function circleRadii(a) {
   const fs = a.font_size;
-  const w = Math.max(0.56, textWidthEm(a.num));
+  const w = Math.max(0.56, textWidthEm(a.num) * fontInfo(a.font)[3]);
   let rx = fs * Math.max(0.7, 0.5 * w + 0.25);
   if (rx > fs * 0.81) rx = fs * (0.58 * w + 0.20);
   return [rx, Math.min(rx, fs * 0.81)];

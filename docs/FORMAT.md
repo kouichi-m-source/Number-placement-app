@@ -18,7 +18,7 @@ Web版(`web/`)が読み書きする編集ファイル(`.annot`)の形式です�
   "page_order": [ [0, 0], [1, 0], [1, 1] ],
   "pdf_dpi": 150,
   "current_page": 0,
-  "common": { "font_size": 34.0, "length": 100.0, "width": 5.0,
+  "common": { "font": "gothic", "bold": true, "font_size": 34.0, "length": 100.0, "width": 5.0,
               "c_text": "#000000", "c_circle": "#000000", "c_arrow": "#000000" },
   "next_num": 6,
   "paper": { "size": "A4", "orient": "自動", "margin": "10", "dpi": "200" },
@@ -52,7 +52,7 @@ Web版(`web/`)が読み書きする編集ファイル(`.annot`)の形式です�
 
 ```json
 { "x": 330, "y": 330, "num": "3,4", "arrow": true, "angle": 45.0, "common": true,
-  "font_size": 34.0, "length": 100.0, "width": 5.0,
+  "font": "gothic", "bold": true, "font_size": 34.0, "length": 100.0, "width": 5.0,
   "c_text": "#000000", "c_circle": "#000000", "c_arrow": "#000000",
   "extra": [ { "angle": 160.0, "length": 100.0, "width": 5.0, "c_arrow": "#000000", "common": true } ] }
 ```
@@ -64,6 +64,7 @@ Web版(`web/`)が読み書きする編集ファイル(`.annot`)の形式です�
 | `arrow` | 1本目の矢印の有無。未配置なら `null`。 |
 | `angle` | 1本目の矢印の向き(度)。0=右、90=上、反時計回り。未配置なら `null`。 |
 | `common` | `true` のとき、「更新」で共通ステータスが反映される。 |
+| `font`, `bold` | 数字のフォントと太字。`font` は `gothic`(既定)・`kaku`(角ゴシック)・`maru`(丸ゴシック)・`futo`(太ゴシック)・`mincho`(明朝)・`serif`(セリフ)・`mono`(等幅)・`hand`(手書き風)・`script`(筆記体風)。`bold` は true/false。欠けていたり未知の値のときは、ゴシック・太字(従来の見た目)で補う。端末にフォントが無いときは、近い書体で表示される。 |
 | `font_size`, `length`, `width` | 文字サイズ・矢印の長さ・太さ。`paper.size` が用紙のときは「**200dpi の用紙ピクセル**」(用紙の上での大きさ。図面の大きさによらない)。`"図面サイズのまま"` のときは図面のピクセル。注記の位置(`x`, `y`)は、どちらも図面のピクセル。 |
 | `c_text`, `c_circle`, `c_arrow` | 数字・〇の枠・矢印の色(`#RRGGBB`)。 |
 | `extra` | 2本目以降の矢印。`angle`・`length`・`width`・`c_arrow`・`common` を持つ。 |
@@ -73,7 +74,7 @@ Web版(`web/`)が読み書きする編集ファイル(`.annot`)の形式です�
 ## 読み込むときの決まり(両アプリ共通)
 
 - 知らない項目は無視する(将来の項目追加に備える)。
-- `common` や注記の項目が欠けていたら、既定値で補う(`font_size` 28、`length` 80、`width` 4、色は黒)。
+- `common` や注記の項目が欠けていたら、既定値で補う(`font` gothic、`bold` true、`font_size` 28、`length` 80、`width` 4、色は黒)。
 - 配置済みで `arrow` が欠けていれば `true`、`angle` が欠けていれば 45 とする。未配置なら `arrow`・`angle` は `null`、`extra` は空にする。
 
 ## GPSの登録(`gps`)の使い方(Web版)
