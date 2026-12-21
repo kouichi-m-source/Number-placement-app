@@ -1,7 +1,7 @@
 // 番号配置アプリ(Web版) 画面と操作
 // Win版(zumen_annot.pyw)と同じ編集ファイル(.annot)を読み書きする。操作は、指・ペン・マウスのどれでもできるようにしてある。
 import * as C from "./core.js";
-import { drawAnnotation, drawSelection } from "./render.js";
+import { drawAnnotation, drawSelection, FONT } from "./render.js";
 import * as IO from "./io.js";
 
 const $ = (s) => document.querySelector(s);
@@ -22,6 +22,7 @@ const S = {
   pend: { font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
   drag: null, pointers: new Map(), gesture: null, ghost: null, lastTap: null, lp: null, menuAt: 0,
   touch: false, editing: null, rowLP: null, savedBackup: false,
+  gpsOn: false, gps: new Map(), reg: null, follow: null, // GPS: メニューの設定 / 登録(図面とページごと)/ 2点登録の最中 / 現在地の追従
 };
 const pageCount = () => S.order.length;
 const firstName = () => (S.sources[0] ? S.sources[0].name : null);
@@ -241,6 +242,7 @@ function nextNumberFromUI() {
 function setNext(n) {
   S.nextNum = n;
   $("#vNext").value = String(n);
+  requestDraw(); // 現在地に出す番号(GPS)も変わる
 }
 
 // ------------------------------------------------------------- 表示 ---
@@ -317,6 +319,7 @@ function draw() {
   const sa = curAnn();
   if (sa && C.isPlaced(sa)) drawSelection(ctx, C.sizeScaled(sa, K), S.selArrow, z, S.touch);
   if (S.ghost) drawAnnotation(ctx, C.sizeScaled(S.ghost, K));
+  drawGpsOverlay(z, K);
 }
 
 // ------------------------------------------------------ 図面の読み込み ---
@@ -371,6 +374,9 @@ const naturalEntries = (idx, count) => Array.from({ length: count }, (_, p) => (
 
 /** 図面を全部入れ替える(開き直し)。order を省くと、頭から全ページの並びになる */
 function useSources(srcs, order = null) {
+  cancelRegistration(true);
+  stopFollow();
+  S.gps = new Map(); // GPSの登録は図面ごと。開き直すと一度消え、編集ファイルを開いたときは applyAnnot で戻る
   closeSources(S.sources);
   S.sources = srcs;
   S.order = order || srcs.flatMap((s, i) => naturalEntries(i, s.pageCount));
@@ -392,6 +398,7 @@ async function getBase(g) {
 async function goPage(n) {
   const tok = ++S.pageTok;
   n = Math.max(0, Math.min(pageCount() - 1, n));
+  if (S.reg && S.reg.page !== n) cancelRegistration(true, "ページが変わったので、GPSの2点登録をやめました");
   status("読み込み中…");
   let base;
   try { base = await getBase(n); } catch (e) { await alertBox("ページを表示できませんでした。\n" + e.message); return; }
@@ -405,6 +412,7 @@ async function goPage(n) {
   fit();
   refreshTable();
   updateTitle();
+  renderGpsBar();
   const e = S.order[n], src = S.sources[e.s];
   let msg = src.name;
   if (src.pageCount > 1) msg += ` (${e.p + 1}/${src.pageCount}ページ)`;
@@ -514,14 +522,25 @@ function layoutForSave() {
     if (!map.has(e.s)) { map.set(e.s, sources.length); sources.push(S.sources[e.s]); }
     return [map.get(e.s), e.p];
   });
-  return { sources, order };
+  return { sources, order, map };
+}
+
+/** GPSの登録(図面の番号:ページ)を、保存する図面の番号に直す。いま使っているページの分だけ */
+function gpsForSave(map) {
+  const out = {};
+  for (const [k, pair] of S.gps) {
+    const sp = C.parseGpsKey(k);
+    if (!sp || !map.has(sp[0]) || !S.order.some((e) => e.s === sp[0] && e.p === sp[1])) continue;
+    out[C.gpsKey(map.get(sp[0]), sp[1])] = pair;
+  }
+  return out;
 }
 
 function annotData() {
-  const { sources, order } = layoutForSave();
+  const { sources, order, map } = layoutForSave();
   return C.buildAnnot({
     sources: sources.map((s) => ({ name: s.name, type: s.type })), order,
-    curPage: S.curPage, common: S.common, nextNum: S.nextNum, paper: S.paper, pages: S.pages,
+    curPage: S.curPage, common: S.common, nextNum: S.nextNum, paper: S.paper, pages: S.pages, gps: gpsForSave(map),
   });
 }
 
@@ -673,6 +692,15 @@ function applyAnnot(data, annotName) {
   const { pages, common } = C.migrateLoaded(data);
   C.ensureAnnExtras(pages);
   S.pages = pages; S.common = common;
+  S.gps = new Map();
+  if (data.gps && typeof data.gps === "object" && !Array.isArray(data.gps)) {
+    for (const [k, raw] of Object.entries(data.gps)) {
+      const sp = C.parseGpsKey(k);
+      if (!sp || !S.order.some((e) => e.s === sp[0] && e.p === sp[1])) continue;
+      const pair = C.cleanGpsPair(raw);
+      if (pair) S.gps.set(C.gpsKey(sp[0], sp[1]), pair);
+    }
+  }
   setNext(parseInt(data.next_num, 10) || 1);
   const pp = data.paper || {};
   if (pp.size === C.NO_PAPER || Object.hasOwn(C.PAPERS, pp.size)) S.paper.size = pp.size;
@@ -1059,9 +1087,21 @@ function onDown(e) {
   if (!S.base) return;
   const [ix, iy] = toImg(pt);
   S.lpFired = false;
+  if (S.reg) { // GPSの2点登録中: タップで位置を選ぶ(ドラッグは画面の移動)
+    S.drag = { mode: "pan", sx: pt.x, sy: pt.y, tx0: S.view.tx, ty0: S.view.ty, moved: false, regTap: true };
+    return;
+  }
   if (S.touch) S.lp = { x: pt.x, y: pt.y, cx: e.clientX, cy: e.clientY, timer: setTimeout(() => onLongPress(pt, e.clientX, e.clientY), LONG_PRESS_MS) };
   const h = hit(ix, iy, !!e.altKey);
   if (h) { startHitDrag(h, ix, iy, pt); return; }
+  const gg = gpsGhost(); // 現在地の番号をタップすると、そこに置いて、位置・向きを調整できる
+  if (gg && C.hitTest([gg.ann], ix, iy, S.view.z, null, 0, false, S.touch, annotK())) {
+    clearLongPress();
+    gpsGrab(gg);
+    const h2 = hit(ix, iy);
+    if (h2) startHitDrag(h2, ix, iy, pt);
+    return;
+  }
   // 何もない所: 2回続けてタップ(クリック)すると新規配置
   const now = performance.now();
   const lt = S.lastTap;
@@ -1151,6 +1191,7 @@ function onUp(e) {
   S.drag = null;
   if (!d) return;
   if (d.mode === "pan") {
+    if (d.regTap) { if (!d.moved) regTap(...toImg(pt)); return; }
     if (d.right && !d.moved) { openCtxMenu(pt, e.clientX, e.clientY); return; }
     if (d.tap && !d.moved && !S.lpFired) S.lastTap = { t: performance.now(), x: pt.x, y: pt.y };
     return;
@@ -1171,7 +1212,7 @@ function onCancel(e) {
 }
 
 function updateGhost(pt) {
-  if (!S.base || !S.placeMode) { if (S.ghost) { S.ghost = null; requestDraw(); } return; }
+  if (!S.base || !S.placeMode || S.reg) { if (S.ghost) { S.ghost = null; requestDraw(); } return; }
   const [ix, iy] = toImg(pt);
   if (hit(ix, iy)) { if (S.ghost) { S.ghost = null; requestDraw(); } return; }
   const cur = curAnn();
@@ -1673,6 +1714,7 @@ function menuItems() {
   items.push("-");
   items.push({ label: S.placeMode ? "新規配置: ON(タップでOFFにする)" : "新規配置: OFF(タップでONにする)", action: () => setPlaceMode(!S.placeMode) });
   items.push({ label: "ページの入れ替え…", action: reorderPages, disabled: noBase || pageCount() < 2 });
+  items.push({ label: S.gpsOn ? "GPS機能を使用する: ON(タップでOFFにする)" : "GPS機能を使用する: OFF(タップでONにする)", action: () => setGpsEnabled(!S.gpsOn) });
   items.push("-");
   items.push({ label: "写真を確認…", action: showPhotos });
   return items;
@@ -1689,7 +1731,7 @@ function setPlaceMode(v, quiet = false) {
 function setShootMode(v) {
   S.shootMode = v;
   $("#btnShootMode").classList.toggle("on", v);
-  $("#btnShutter").hidden = !v;
+  updateShutter();
   status(v ? "撮影モード ON: 番号を選んで、右下の「撮影」を押してください" : "撮影モード OFF");
 }
 
@@ -1748,16 +1790,23 @@ function photoName(num, file, d = new Date(), memo = "") {
   return `${photoBase(num, memo, photoStamp(d))}.${photoExt(file)}`;
 }
 
-function shoot() {
-  if (!S.base) { alertBox("先に図面を開いてください。"); return; }
-  const a = curAnn();
-  if (!a || !String(a.num).trim()) { alertBox("先に、図面か表で番号を選んでください。\n選んだ番号の写真として保存します。"); return; }
+/** この番号の写真を撮る(カメラを開く)。ボタンを押した操作の中で呼ぶこと */
+function startShoot(a) {
   if (!a.id) a.id = C.newId();
   S.shootNum = String(a.num);
   S.shootId = a.id;
   S.shootMemo = a.memo || "";
   $("#filePhoto").value = "";
   $("#filePhoto").click();
+}
+
+/** 選んでいる番号の写真を撮る。カメラを開けたら true */
+function shoot() {
+  if (!S.base) { alertBox("先に図面を開いてください。"); return false; }
+  const a = curAnn();
+  if (!a || !String(a.num).trim()) { alertBox("先に、図面か表で番号を選んでください。\n選んだ番号の写真として保存します。"); return false; }
+  startShoot(a);
+  return true;
 }
 
 async function onPhotoTaken(file) {
@@ -1774,6 +1823,439 @@ async function onPhotoTaken(file) {
     await IO.idbSet("photo:" + name, { name, num, memo: S.shootMemo, aid: S.shootId, stamp, t: d.getTime(), blob: file });
   } catch (e) { await alertBox("写真を保存できませんでした。\n" + (e && e.message ? e.message : e)); return; }
   status(`写真を保存しました: ${name}(メニュー → 写真を確認)`);
+}
+
+// ------------------------------------------------------------------ GPS ---
+// 図面の2点に緯度経度を対応づけ(登録)、現在地に「次の番号」を出す。登録は図面のページごとで、編集ファイルに保存する。
+// 数式(緯度経度 ⇄ 図面の座標、向き)は core.js にある。ここは画面と、端末の位置・コンパスの扱い。
+const GPS_PREF_KEY = "npa-gps-on";
+const GPS_SAMPLE_MS = 10000; // 登録のとき、位置を集める時間
+const GPS_WALK_SPEED = 0.8; // m/s。これ以上で動いているときは、進む向き(GPSの方位)を使う
+const GPS_POS_SMOOTH = 0.6; // 現在地のなめらかさ(1に近いほど、すぐ追いつく)
+const compass = { listening: false, asking: false, heading: null, t: 0 };
+
+function loadGpsPref() {
+  try { return localStorage.getItem(GPS_PREF_KEY) === "1"; } catch (e) { return false; }
+}
+
+/** メニュー「GPS機能を使用する」。OFF にすると、GPSボタンごと消える(2点の登録は残り、保存もされる) */
+function setGpsEnabled(v, quiet = false) {
+  S.gpsOn = !!v;
+  try { localStorage.setItem(GPS_PREF_KEY, v ? "1" : "0"); } catch (e) { /* 保存できなくても動く */ }
+  if (!v) { cancelRegistration(true); stopFollow(); }
+  $("#btnGps").hidden = !v;
+  updateShutter();
+  renderGpsBar();
+  requestDraw();
+  if (!quiet) status(v ? "GPS機能を使用する: ON(「撮影モード」の横に「GPS」ボタンが出ました)" : "GPS機能を使用する: OFF(GPSボタンを隠しました。2点の登録は残ります)");
+}
+
+/** 右下の「撮影」ボタンは、撮影モードのとき、またはGPSで現在地を追っているときに出す */
+function updateShutter() {
+  $("#btnShutter").hidden = !(S.shootMode || (S.gpsOn && !!S.follow));
+}
+
+const curGpsKey = () => { const e = S.order[S.curPage]; return e ? C.gpsKey(e.s, e.p) : null; };
+/** いまのページの変換(2点の登録から作る)。未登録なら null */
+function curGpsMap() {
+  const pair = S.gps.get(curGpsKey());
+  return pair ? C.makeGeoMap(pair.p1, pair.p2) : null;
+}
+
+function geoSupportError() {
+  if (!window.isSecureContext) return "位置情報は、https で開いたページでしか使えません。公開ページ(Web版のリンク)から開いてください。";
+  if (!navigator.geolocation) return "この端末(ブラウザ)では位置情報を使えません。";
+  return null;
+}
+function geoErrorText(err) {
+  if (err && err.code === 1) return "位置情報の使用が許可されていません。端末(ブラウザ)の設定で、このページに位置情報を許可してください。";
+  if (err && err.code === 3) return "位置の取得に時間がかかりすぎました。空が開けた場所で、もう一度試してください。";
+  return "位置を取得できませんでした。空が開けた場所で、もう一度試してください。";
+}
+const accText = (a) => (Number.isFinite(a) ? `約${Math.round(a)}m` : "不明");
+
+// ---- コンパス(端末の向き) ----
+/** iPad・iPhone は、ボタンを押した操作の中で許可を求める必要がある。Android などは、そのまま聞き始める */
+function requestCompass() {
+  if (compass.listening || compass.asking) return;
+  const DOE = window.DeviceOrientationEvent;
+  if (!DOE) return;
+  compass.asking = true;
+  let ask;
+  try { ask = typeof DOE.requestPermission === "function" ? DOE.requestPermission().then((r) => r === "granted") : Promise.resolve(true); } catch (e) { ask = Promise.resolve(false); }
+  ask.catch(() => false).then((ok) => { compass.asking = false; if (ok) attachCompass(); });
+}
+function attachCompass() {
+  if (compass.listening) return;
+  compass.listening = true;
+  const onOri = (e) => {
+    let h = null;
+    if (Number.isFinite(e.webkitCompassHeading)) h = e.webkitCompassHeading; // iOS(磁北から時計回り)
+    else if (e.absolute && e.alpha != null) h = C.compassFromOrientation(e.alpha, e.beta, e.gamma); // Android など
+    if (h == null || !Number.isFinite(h)) return;
+    compass.heading = (((h + C.COMPASS_DECLINATION) % 360) + 360) % 360; // 磁北 → 真北
+    compass.t = performance.now();
+    if (S.follow && !S.follow.paused) { pickHeading(); requestDraw(); }
+  };
+  window.addEventListener("deviceorientationabsolute", onOri, true);
+  window.addEventListener("deviceorientation", onOri, true);
+}
+
+// ---- 現在地の追従 ----
+function startFollow() {
+  if (S.follow) return true;
+  const err = geoSupportError();
+  if (err) { alertBox(err); return false; }
+  const f = { watchId: null, fix: null, lat: null, lon: null, heading: null, src: "", paused: false, err: "" };
+  f.watchId = navigator.geolocation.watchPosition((p) => onFix(f, p), (e) => onFixErr(f, e), { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+  S.follow = f;
+  updateShutter(); renderGpsBar(); requestDraw();
+  return true;
+}
+function stopFollow() {
+  const f = S.follow;
+  if (!f) return;
+  try { navigator.geolocation.clearWatch(f.watchId); } catch (e) { /* なし */ }
+  S.follow = null;
+  updateShutter(); renderGpsBar(); requestDraw();
+}
+function resumeFollow() {
+  if (!S.follow) return;
+  S.follow.paused = false;
+  if (S.sel !== null) select(null); // 調整した番号の選択を外す(次の「撮影」で、現在地の番号を置くため)
+  pickHeading(); renderGpsBar(); requestDraw();
+}
+function onFix(f, p) {
+  if (S.follow !== f) return;
+  const c = p.coords;
+  const fix = { lat: c.latitude, lon: c.longitude, acc: Number.isFinite(c.accuracy) ? c.accuracy : null, speed: c.speed, heading: c.heading, t: performance.now() };
+  f.err = "";
+  const d = f.lat == null ? null : C.geoToLocal(fix.lat, fix.lon, f.lat, f.lon);
+  if (!d || Math.hypot(d.e, d.n) > Math.max(15, 3 * (fix.acc || 10))) { f.lat = fix.lat; f.lon = fix.lon; } // 初めて・大きく動いたときは、そのまま
+  else { f.lat += (fix.lat - f.lat) * GPS_POS_SMOOTH; f.lon += (fix.lon - f.lon) * GPS_POS_SMOOTH; }
+  f.fix = fix;
+  pickHeading();
+  updateGpsInfo();
+  requestDraw();
+}
+function onFixErr(f, e) {
+  if (S.follow !== f) return;
+  if (e && e.code === 1) { stopFollow(); alertBox(geoErrorText(e)); return; }
+  f.err = geoErrorText(e);
+  updateGpsInfo();
+}
+/** 向きを決める。歩いているときはGPSの進む向き、止まっているときはコンパス。なめらかに追わせる */
+function pickHeading() {
+  const f = S.follow;
+  if (!f) return;
+  const now = performance.now(), fix = f.fix;
+  let target = null, src = "";
+  if (fix && Number.isFinite(fix.heading) && Number.isFinite(fix.speed) && fix.speed >= GPS_WALK_SPEED && now - fix.t < 4000) { target = fix.heading; src = "進行方向"; }
+  else if (compass.heading != null && now - compass.t < 3000) { target = compass.heading; src = "コンパス"; }
+  if (target == null) { f.src = ""; return; }
+  f.heading = f.heading == null ? target : C.lerpAngle(f.heading, target, src === "進行方向" ? 0.5 : 0.25);
+  f.src = src;
+}
+
+/** 現在地に出す「次の番号」(追従中・登録済みのページのときだけ)。位置・向き・誤差の円の大きさも返す */
+function gpsGhost() {
+  const f = S.follow;
+  if (!f || f.paused || S.reg || !S.base || f.lat == null) return null;
+  const map = curGpsMap();
+  if (!map) return null;
+  const pt = C.geoToImage(map, f.lat, f.lon);
+  const angle = f.heading == null ? C.DEFAULT_ANGLE : C.headingToAngle(map, f.heading);
+  const ann = C.makeAnn(S.common, pt.x, pt.y, String(nextNumberFromUI()), angle, true);
+  const accPx = f.fix && f.fix.acc != null ? f.fix.acc * C.pxPerMeter(map) : 0;
+  const outside = pt.x < 0 || pt.y < 0 || pt.x > S.base.W || pt.y > S.base.H;
+  return { ann, pt, accPx, outside };
+}
+
+/** 動いている番号をタップしたとき: その場に置いて、追従を止める(位置・向きを手で直せる) */
+function gpsGrab(g) {
+  pushUndo();
+  anns().push(g.ann);
+  S.sel = anns().length - 1;
+  S.selArrow = 0;
+  setNext(parseInt(g.ann.num, 10) + 1);
+  S.follow.paused = true;
+  refreshTable(); requestDraw(); syncTableSel(); renderGpsBar();
+  status(`番号 ${g.ann.num} を現在地に置きました。位置・矢印の向きを直して、「撮影」(または「追従に戻す」)を押してください`);
+}
+
+/** 追従中の「撮影」。番号を選んでいなければ、現在地の番号をその位置・向きで置いて撮影する */
+function gpsPlaceAndShoot(g) {
+  pushUndo();
+  anns().push(g.ann);
+  setNext(parseInt(g.ann.num, 10) + 1);
+  refreshTable();
+  select(null);
+  startShoot(g.ann);
+  status(`番号 ${g.ann.num} を現在地(誤差 ${accText(S.follow && S.follow.fix && S.follow.fix.acc)})に置いて、撮影します`);
+}
+
+function onShutter() {
+  const f = S.follow;
+  if (S.gpsOn && f && S.base) {
+    if (f.paused) { // 調整していた番号を撮影して、追従に戻る
+      if (shoot()) { select(null); resumeFollow(); }
+      return;
+    }
+    if (curAnn() == null) { // 番号を選んでいない: 現在地の番号を置いて撮影
+      const g = gpsGhost();
+      if (g) { gpsPlaceAndShoot(g); return; }
+      alertBox(curGpsMap() ? "現在地をまだ取得できていません。少し待ってから、もう一度押してください。" : "このページは、GPSの2点が未登録です。「GPS」ボタンで登録してください。");
+      return;
+    }
+  }
+  shoot(); // 選んでいる番号の写真
+}
+
+// ---- 案内バー ----
+function renderGpsBar() {
+  const bar = $("#gpsBar");
+  const f = S.follow, r = S.reg;
+  if (!S.gpsOn || (!f && !r)) { bar.hidden = true; bar.innerHTML = ""; return; }
+  const btn = (act, label, cls = "") => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
+  let btns;
+  if (r) {
+    if (r.sampling) btns = btn("abort", "取得を中止");
+    else btns = (r.cand ? btn("get", "ここで取得", "primary") : "") + (r.step === 2 ? btn("again", "1点目からやり直す") : "") + btn("cancelReg", "やめる");
+  } else if (f.paused) btns = btn("resume", "追従に戻す", "primary") + btn("stop", "GPS停止");
+  else btns = btn("stop", "GPS停止");
+  bar.innerHTML = `<span class="gpsinfo" id="gpsInfo"></span>${btns}`;
+  bar.hidden = false;
+  updateGpsInfo();
+}
+/** 案内バーの文だけを更新する(ボタンは作り直さない) */
+function updateGpsInfo() {
+  const el = $("#gpsInfo");
+  if (!el) return;
+  const r = S.reg, f = S.follow;
+  let html = "";
+  if (r) {
+    const n = r.step;
+    if (r.sampling) html = `<b>${n}点目</b> 位置を取得中… ${Math.min(10, Math.floor(r.sampling.sec))}/10秒 ・ 誤差 ${accText(r.sampling.acc)}(動かずに待ってください)`;
+    else if (!r.cand) html = `<b>${n}点目(全2点)</b>: 図面で、位置のわかる場所をタップしてください${n === 2 ? "(1点目から離れた場所ほどよい)" : ""}`;
+    else html = `<b>${n}点目(全2点)</b>: 印の場所に立って「ここで取得」を押してください(タップし直せば選び直せます)`;
+  } else if (f) {
+    const map = curGpsMap();
+    if (f.err) html = `<span class="warn">${f.err}</span>`;
+    else if (!map) html = "このページは2点が未登録です。「GPS」ボタンで登録してください";
+    else if (f.paused) html = "<b>追従を停止中</b>: 位置・向きを直して「撮影」、または「追従に戻す」";
+    else if (!f.fix) html = "現在地を取得中…";
+    else {
+      const g = gpsGhost();
+      html = `<b>追従中</b> 次の番号 ${nextNumberFromUI()} ・ 誤差 ${accText(f.fix.acc)} ・ 向き: ${f.src || "未取得(歩くか、端末を持ち上げてください)"}`;
+      if (g && g.outside) html += ' <span class="warn">図面の外にいるようです</span>';
+    }
+  }
+  el.innerHTML = html;
+}
+function onGpsBarClick(e) {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === "get") regGet();
+  else if (act === "abort") { if (S.reg && S.reg.cancelSample) S.reg.cancelSample(); }
+  else if (act === "again") restartRegistration();
+  else if (act === "cancelReg") cancelRegistration(false);
+  else if (act === "resume") { resumeFollow(); status("現在地の追従に戻りました"); }
+  else if (act === "stop") { stopFollow(); status("GPSを止めました"); }
+}
+
+// ---- 2点の登録 ----
+function startRegistration() {
+  S.reg = { page: S.curPage, step: 1, cand: null, pts: [], sampling: null, cancelSample: null };
+  S.ghost = null;
+  renderGpsBar(); requestDraw();
+  status("GPSの2点登録: 1点目の位置を、図面でタップしてください");
+}
+function restartRegistration() {
+  const r = S.reg;
+  if (!r) return;
+  if (r.cancelSample) r.cancelSample();
+  r.step = 1; r.pts = []; r.cand = null; r.sampling = null;
+  renderGpsBar(); requestDraw();
+  status("1点目からやり直します。位置を、図面でタップしてください");
+}
+function cancelRegistration(quiet = false, msg = "") {
+  const r = S.reg;
+  if (!r) return;
+  if (r.cancelSample) r.cancelSample();
+  S.reg = null;
+  renderGpsBar(); requestDraw();
+  if (msg) status(msg); else if (!quiet) status("GPSの2点登録をやめました");
+}
+/** 登録中の、図面のタップ(位置を選ぶ) */
+function regTap(ix, iy) {
+  const r = S.reg;
+  if (!r || r.sampling || !S.base) return;
+  if (ix < 0 || iy < 0 || ix > S.base.W || iy > S.base.H) { status("図面の外です。図面の中をタップしてください"); return; }
+  r.cand = { x: ix, y: iy };
+  renderGpsBar(); requestDraw();
+}
+
+const SAMPLE_FAIL = "位置を取得できませんでした。空が開けた場所で、もう一度試してください。";
+function summarizeSamples(list) {
+  if (!list.length) return { ok: false, err: SAMPLE_FAIL };
+  let sw = 0, la = 0, lo = 0;
+  for (const s of list) { const w = 1 / Math.pow(Math.max(1, s.acc == null ? 30 : s.acc), 2); sw += w; la += s.lat * w; lo += s.lon * w; } // 誤差の小さい値ほど重く
+  const accs = list.map((s) => s.acc).filter(Number.isFinite).sort((a, b) => a - b);
+  return { ok: true, lat: la / sw, lon: lo / sw, acc: accs.length ? accs[Math.floor(accs.length / 2)] : null, n: list.length };
+}
+/** 約10秒の間、位置を集めて平均する。結果は { ok, lat, lon, acc } か { ok:false, cancelled | err }。例外は投げない */
+function sampleGps(r) {
+  return new Promise((resolve) => {
+    const samples = [];
+    const t0 = performance.now();
+    let done = false, id = null, timer = null;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearInterval(timer);
+      if (id != null) { try { navigator.geolocation.clearWatch(id); } catch (e) { /* なし */ } }
+      r.cancelSample = null;
+      resolve(v);
+    };
+    r.cancelSample = () => finish({ ok: false, cancelled: true });
+    id = navigator.geolocation.watchPosition((p) => {
+      const acc = Number.isFinite(p.coords.accuracy) ? p.coords.accuracy : null;
+      samples.push({ lat: p.coords.latitude, lon: p.coords.longitude, acc });
+      if (r.sampling) r.sampling.acc = acc;
+    }, (e) => { if (e && e.code === 1) finish({ ok: false, err: geoErrorText(e) }); }, // 許可されていないときだけ、すぐ終える(ほかは待てば取れることがある)
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+    timer = setInterval(() => {
+      const el = performance.now() - t0;
+      if (r.sampling) r.sampling.sec = el / 1000;
+      updateGpsInfo();
+      if ((el >= GPS_SAMPLE_MS && samples.length) || el >= GPS_SAMPLE_MS * 3) finish(summarizeSamples(samples));
+    }, 250);
+  });
+}
+
+async function regGet() {
+  const r = S.reg;
+  if (!r || !r.cand || r.sampling) return;
+  const err = geoSupportError();
+  if (err) { alertBox(err); return; }
+  r.sampling = { sec: 0, acc: null };
+  renderGpsBar();
+  const res = await sampleGps(r);
+  if (S.reg !== r) return;
+  r.sampling = null;
+  renderGpsBar();
+  if (!res.ok) { if (!res.cancelled) await alertBox(res.err); return; }
+  if (res.acc != null && res.acc > C.GPS_WARN_ACC) {
+    const ans = await modal({
+      title: "位置の誤差が大きいです",
+      message: `いまの位置の誤差は ${accText(res.acc)} です(目安は ${C.GPS_WARN_ACC}m 以内)。屋根や高い建物の近くを避け、空が開けた場所で取り直すと、ずれが小さくなります。\n\nこのまま使いますか?`,
+      buttons: [{ label: "取り直す", value: "retry", primary: true }, { label: "この値で登録する", value: "use" }],
+    });
+    if (S.reg !== r) return;
+    if (ans !== "use") return;
+  }
+  const pt = { x: r.cand.x, y: r.cand.y, lat: res.lat, lon: res.lon };
+  if (Number.isFinite(res.acc)) pt.acc = Math.round(res.acc * 10) / 10;
+  r.pts.push(pt);
+  if (r.step === 1) {
+    r.step = 2; r.cand = null;
+    renderGpsBar(); requestDraw();
+    status("1点目を登録しました。2点目は、1点目からできるだけ離れた場所を選んでください");
+    return;
+  }
+  await finishRegistration(r);
+}
+
+async function finishRegistration(r) {
+  const [p1, p2] = r.pts;
+  const map = C.makeGeoMap(p1, p2);
+  if (!map) {
+    await alertBox("2点が近すぎる(または同じ場所)ため、登録できません。もっと離れた2か所で、1点目からやり直してください。");
+    if (S.reg === r) restartRegistration();
+    return;
+  }
+  if (map.meters < C.GPS_MIN_METERS) {
+    const ans = await modal({
+      title: "2点が近いです",
+      message: `2点の間は約 ${Math.round(map.meters)}m です。近いと、図面の向きのずれが大きくなります(目安は ${C.GPS_MIN_METERS}m 以上、できるだけ離れた場所)。\n\nこのまま登録しますか?`,
+      buttons: [{ label: "1点目からやり直す", value: "redo", primary: true }, { label: "このまま登録する", value: "ok" }],
+    });
+    if (S.reg !== r) return;
+    if (ans !== "ok") { restartRegistration(); return; }
+  }
+  const e = S.order[r.page];
+  S.gps.set(C.gpsKey(e.s, e.p), { p1, p2 });
+  S.reg = null;
+  setDirty(true);
+  startFollow();
+  renderGpsBar(); requestDraw();
+  status(`2点を登録しました(2点の間 約${Math.round(map.meters)}m、図面の1mは約${(Math.round(C.pxPerMeter(map) * 10) / 10)}px)。次の番号が現在地として動きます`);
+}
+
+/** 「GPS」ボタン: 登録がなければ2点登録、あれば 追従の開始・停止 / 登録のし直し・消去 */
+async function onGpsButton() {
+  requestCompass(); // iPad・iPhone では、ボタンを押した操作の中で許可を求める必要があるため、最初に呼ぶ
+  if (!S.gpsOn) return;
+  if (!S.base) { await alertBox("先に図面を開いてください。\n図面の上で2点を選んで登録してから、GPSを使います。"); return; }
+  const err = geoSupportError();
+  if (err) { await alertBox(err); return; }
+  if (S.reg) { cancelRegistration(false); return; }
+  const map = curGpsMap();
+  if (S.follow && map) { stopFollow(); status("GPSを止めました"); return; }
+  if (map) {
+    const ans = await modal({
+      title: "GPS", message: "このページには、2点の登録があります。",
+      buttons: [{ label: "現在地の追従を始める", value: "follow", primary: true }, { label: "2点を登録し直す", value: "redo" }, { label: "登録を消す", value: "clear", danger: true }, { label: "キャンセル", value: null }],
+    });
+    if (ans === "follow") { if (startFollow()) status("現在地を追いかけます"); }
+    else if (ans === "redo") startRegistration();
+    else if (ans === "clear") { S.gps.delete(curGpsKey()); setDirty(true); renderGpsBar(); requestDraw(); status("このページのGPS登録を消しました"); }
+    return;
+  }
+  const ans = await modal({
+    title: "GPSの2点登録",
+    message: `このページ(${S.curPage + 1} / ${pageCount()})に、2点を登録します。\n\n1. 図面の上で、位置のわかる場所をタップします\n2. その場所に立って「ここで取得」を押します(約10秒、動かずに待ちます)\n3. もう1か所、同じようにします。できるだけ離れた場所を選ぶと、向きのずれが小さくなります\n\n登録すると、次の番号が現在地として図面の上を動きます。`,
+    buttons: [{ label: "始める", value: true, primary: true }, { label: "キャンセル", value: false }],
+  });
+  if (ans) startRegistration();
+}
+
+/** 図面に重ねて描く: 登録中の印、現在地の番号(誤差の円つき) */
+function drawGpsOverlay(z, K) {
+  const r = S.reg;
+  if (r) {
+    const mark = (p, label, color) => {
+      const rad = 14 / z;
+      ctx.save();
+      ctx.lineWidth = 3 / z;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(p.x - rad * 1.7, p.y); ctx.lineTo(p.x + rad * 1.7, p.y);
+      ctx.moveTo(p.x, p.y - rad * 1.7); ctx.lineTo(p.x, p.y + rad * 1.7);
+      ctx.stroke();
+      ctx.font = `bold ${18 / z}px ${FONT}`;
+      ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      ctx.fillStyle = color;
+      ctx.fillText(label, p.x + rad * 1.2, p.y - rad * 1.2);
+      ctx.restore();
+    };
+    r.pts.forEach((p, i) => mark(p, String(i + 1), "#1B8A3A")); // 登録済みの点は緑
+    if (r.cand) mark(r.cand, String(r.step), "#D9480F"); // 選んでいる点は橙
+  }
+  const g = gpsGhost();
+  if (g) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(g.pt.x, g.pt.y, Math.max(g.accPx, 4 / z), 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(47,127,216,.16)"; ctx.fill();
+    ctx.lineWidth = 2 / z; ctx.strokeStyle = "rgba(47,127,216,.75)"; ctx.stroke();
+    ctx.globalAlpha = 0.75;
+    drawAnnotation(ctx, C.sizeScaled(g.ann, K));
+    ctx.restore();
+  }
 }
 
 // 表の番号・メモを変えたら、アプリ内にある写真のファイル名も付け直す(注記の印 aid で結びつける)
@@ -1903,7 +2385,12 @@ const HELP_STEPS = [
   ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "番号の欄には、連番や複数の番号も書けます。「3,4」(カンマ区切り)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。重複・欠番の判定は、番号ごとに行われます。3桁以上や複数の番号の〇は、横に長い楕円になります。",
    "「表の表示」スイッチで表を隠し、図面を広く使えます。"]],
   ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「撮影」ボタンが出ます(青くなります)。", "番号を選んで「撮影」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
-  ["8. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "「出力」ボタン: 全ページのPNGと、撮影した写真を、1つのZIPにまとめます。メニューには「表示ページ出力」(いま見ているページのPNG)、「全ページ出力」(全ページのPNGをZIPに)、「全ページ+撮影画像出力」(出力ボタンと同じ)があります。用紙設定のとおりに画像にします。"]],
+  ["8. GPSで現在地に番号を出す", ["メニュー → 「GPS機能を使用する」をONにすると、「撮影モード」の横に「GPS」ボタンが出ます(最初はOFFです)。",
+   "「GPS」を押すと、そのページで2点を登録します。図面の上で位置のわかる場所をタップし、その場所に立って「ここで取得」を押します。2か所とも行うと、図面上に現在地が出ます。2点はできるだけ離れた場所にすると、向きのずれが小さくなります。",
+   "登録すると、「次の番号」が現在地として図面の上を動きます(青い円は、GPSの誤差の範囲です)。右下の「撮影」を押すと、その場所・向きで番号が置かれ、写真を撮ります。",
+   "動いている番号をタップすると、その場に置かれて追従が止まり、位置や矢印の向きを手で直せます。直したら「撮影」か、上の「追従に戻す」を押します。手で動かしても、最初の2点の登録は変わりません。",
+   "登録は編集ファイル(.annot)に保存されます。スマホのGPSは数m〜10m以上ずれることがあり、向きも、歩いているときは進行方向、止まっているときはコンパス(鉄骨の近くではずれます)です。位置情報は https で開いたページでだけ使えます。"]],
+  ["9. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "「出力」ボタン: 全ページのPNGと、撮影した写真を、1つのZIPにまとめます。メニューには「表示ページ出力」(いま見ているページのPNG)、「全ページ出力」(全ページのPNGをZIPに)、「全ページ+撮影画像出力」(出力ボタンと同じ)があります。用紙設定のとおりに画像にします。"]],
 ];
 function showHelp() {
   const body = document.createElement("div");
@@ -1929,7 +2416,9 @@ function bind() {
   $("#btnEdit").onclick = (e) => showMenuBelow(e.currentTarget, menuItems());
   $("#btnHelp").onclick = showHelp;
   $("#btnShootMode").onclick = () => setShootMode(!S.shootMode);
-  $("#btnShutter").onclick = shoot;
+  $("#btnShutter").onclick = onShutter;
+  $("#btnGps").onclick = onGpsButton;
+  $("#gpsBar").addEventListener("click", onGpsBarClick);
   $("#filePhoto").addEventListener("change", (e) => onPhotoTaken(e.target.files && e.target.files[0]));
   $("#btnTbl").onclick = () => setTableVisible(!S.showTable);
   $("#btnOpen2").onclick = () => openFiles();
@@ -1955,7 +2444,7 @@ function bind() {
     showPalette(r.left, r.bottom + 4, S.pend[key], (hx) => { S.pend[key] = hx; updateColorButtons(); refreshPending(); });
   }; };
   pick("#cText", "c_text"); pick("#cCircle", "c_circle"); pick("#cArrow", "c_arrow");
-  $("#vNext").addEventListener("change", () => { const v = parseInt($("#vNext").value, 10); if (Number.isFinite(v)) S.nextNum = v; });
+  $("#vNext").addEventListener("change", () => { const v = parseInt($("#vNext").value, 10); if (Number.isFinite(v)) S.nextNum = v; requestDraw(); updateGpsInfo(); });
 
   window.addEventListener("resize", () => { resize(); });
   window.addEventListener("orientationchange", () => setTimeout(() => { resize(); fit(); }, 200));
@@ -1985,6 +2474,7 @@ function bind() {
 // ------------------------------------------------------------- 起動 ---
 function init() {
   bind();
+  setGpsEnabled(loadGpsPref(), true);
   setPlaceMode(true, true);
   loadCommonToUI();
   updatePaperButton();
@@ -2001,4 +2491,4 @@ window.addEventListener("unhandledrejection", (e) => status("エラー: " + ((e.
 init();
 
 // テストやデバッグ用(通常の操作には使いません)
-window.__npa = { S, C, IO, newDrawing, openAnnotFiles, openPicked, readSources, goPage, fit, draw, renderExport, annotData, annotDataWithDrawings, placeAt, select, refreshTable, setTableVisible, applyPageOrder, pageCount };
+window.__npa = { S, C, IO, onShutter, onGpsButton, setGpsEnabled, regTap, gpsGhost, curGpsMap, newDrawing, openAnnotFiles, openPicked, readSources, goPage, fit, draw, renderExport, annotData, annotDataWithDrawings, placeAt, select, refreshTable, setTableVisible, applyPageOrder, pageCount };

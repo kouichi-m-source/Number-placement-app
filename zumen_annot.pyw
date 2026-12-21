@@ -235,6 +235,41 @@ def annot_layout(sources, order):
     return used, out
 
 
+def gps_from_file(raw, order):
+    """.annot の gps(Web版が書く、GPSの2点登録)を読む。キーは "図面の番号:ページ"。Win版では使わず、保存し直すときに消えないよう保持するだけ。
+    戻り値: {(図面の番号, ページ): {"p1": {...}, "p2": {...}}}。形の違うもの・並び(order)にないページのものは捨てる。"""
+    if not isinstance(raw, dict):
+        return {}
+    present = {(int(si), int(pi)) for si, pi in order}
+    out = {}
+    for k, v in raw.items():
+        try:
+            si, pi = (int(x) for x in str(k).split(":"))
+        except ValueError:
+            continue
+        if (si, pi) not in present or not isinstance(v, dict):
+            continue
+        ok = True
+        for pk in ("p1", "p2"):
+            q = v.get(pk)
+            if not isinstance(q, dict):
+                ok = False
+                break
+            for f in ("x", "y", "lat", "lon"):
+                if isinstance(q.get(f), bool) or not isinstance(q.get(f), (int, float)) or not math.isfinite(q[f]):
+                    ok = False
+        if ok:
+            out[(si, pi)] = copy.deepcopy(v)
+    return out
+
+
+def gps_to_file(gps, used, order):
+    """保持しているGPSの登録を、保存用の形(キー "新しい図面の番号:ページ")にする。used・order は annot_layout の戻り値の元になった並び。"""
+    remap = {old: new for new, old in enumerate(used)}
+    present = {(int(si), int(pi)) for si, pi in order}
+    return {"%d:%d" % (remap[si], pi): v for (si, pi), v in gps.items() if (si, pi) in present and si in remap}
+
+
 def color_name(hx):
     for n, h in PALETTE:
         if h.lower() == str(hx).lower():
@@ -681,6 +716,7 @@ class App:
         self.cur_page = 0
         self.base_img = None
         self.pages = {}
+        self.gps = {}  # Web版のGPS登録(Win版では使わず、保存し直しても消えないよう保持するだけ)
         self.common = default_common()  # 「更新」で確定した共通値
         self.next_num = 1
         self.sel = None  # 表示中ページ内の選択注記のindex
@@ -1325,6 +1361,7 @@ class App:
             return
         self.use_sources(srcs)
         self.pages = {}
+        self.gps = {}
         self.annot_path = None
         self.undo_stack.clear()
         self.redo_stack.clear()
@@ -2371,6 +2408,9 @@ class App:
                 "paper": {"size": self.v_paper.get(), "orient": self.v_orient.get(),
                           "margin": self.v_margin.get(), "dpi": self.v_dpi.get()},
                 "pages": {str(k): v for k, v in self.pages.items()}}
+        gps_out = gps_to_file(self.gps, used, self.order)
+        if gps_out:
+            data["gps"] = gps_out
         return data
 
     def write_annot(self, path):
@@ -2478,6 +2518,7 @@ class App:
             return
         self.use_sources(srcs, order)
         self.pages, self.common = migrate_loaded(data)
+        self.gps = gps_from_file(data.get("gps"), order)
         self.next_num = int(data.get("next_num", 1))
         self.v_next.set(str(self.next_num))
         pp = data.get("paper", {})
