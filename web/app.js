@@ -403,7 +403,7 @@ async function goPage(n) {
   S.base = base;
   { const e0 = S.order[n], pr = S.gps.get(C.gpsKey(e0.s, e0.p)); if (pr && !(pr.w > 0)) { pr.w = base.W; pr.h = base.H; } } // 古い登録に、図面の大きさを補う
   S.sel = null; S.selArrow = 0;
-  $("#pageLabel").textContent = `${n + 1} / ${pageCount()}`;
+  updatePageNav();
   $("#empty").hidden = true;
   resize();
   fit();
@@ -704,7 +704,6 @@ function applyAnnot(data, annotName) {
   if (C.ORIENTS.includes(pp.orient)) S.paper.orient = pp.orient;
   if (C.MARGINS.includes(String(pp.margin))) S.paper.margin = String(pp.margin);
   if (C.DPIS.includes(String(pp.dpi))) S.paper.dpi = String(pp.dpi);
-  updatePaperButton();
   S.annotName = annotName;
   S.fileHandle = null;
   S.undo = []; S.redo = [];
@@ -865,13 +864,11 @@ async function exportAllWithPhotos() {
 
 // -------------------------------------------------------------- 用紙 ---
 function paperLabel() {
-  if (S.paper.size === C.NO_PAPER) return "用紙: 図面サイズ ▾";
-  return `用紙: ${S.paper.size} ▾`;
+  if (S.paper.size === C.NO_PAPER) return "図面サイズ";
+  return S.paper.size;
 }
-function updatePaperButton() { $("#btnPaper").textContent = paperLabel(); }
 
 function onPaperChange() {
-  updatePaperButton();
   if (!S.base) return;
   setDirty(true);
   fit();
@@ -907,8 +904,8 @@ function showPaperPanel() {
   note.textContent = "図面が大きすぎる場合は、書き出し時にdpiを自動で下げます。";
   form.appendChild(note);
   m.appendChild(form);
-  const r = $("#btnPaper").getBoundingClientRect();
-  placeMenu(Math.max(4, r.right - m.offsetWidth), r.bottom + 4);
+  const r = $("#btnEdit").getBoundingClientRect();
+  placeMenu(Math.max(4, r.left), r.bottom + 4);
   S.menuAt = performance.now();
 }
 
@@ -1768,17 +1765,18 @@ function menuItems() {
   const touch = IO.isTouchDevice();
   const noBase = !S.base;
   const items = [
-    { label: "開く…", action: () => openFiles() },
-    { label: "追加…(図面を最後に足す)", action: () => addFiles() },
-    { label: CAN_OVERWRITE ? "保存(同じファイルに上書き)" : "保存(編集ファイル .annot)", action: () => saveAnnot() },
-    ...(CAN_OVERWRITE ? [{ label: "名前を付けて保存…", action: () => saveAnnot(true), disabled: noBase }] : []),
+    { label: "開く…(.annot・.png・.pdf)", action: () => openFiles() },
+    { label: "追加…(図面を最後に足す: .png・.pdf)", action: () => addFiles() },
+    { label: CAN_OVERWRITE ? "保存(同じファイルに上書き: .annot)" : "保存(編集ファイル: .annot)", action: () => saveAnnot() },
+    ...(CAN_OVERWRITE ? [{ label: "名前を付けて保存…(.annot)", action: () => saveAnnot(true), disabled: noBase }] : []),
     "-",
   ];
-  items.push({ label: "表示ページ出力", action: () => exportPng(touch), disabled: noBase });
-  items.push({ label: "全ページ出力", action: exportAll, disabled: noBase });
-  items.push({ label: "全ページ+撮影画像出力", action: exportAllWithPhotos, disabled: noBase });
+  items.push({ label: "表示ページ出力(.png)", action: () => exportPng(touch), disabled: noBase });
+  items.push({ label: "全ページ出力(.zip)", action: exportAll, disabled: noBase });
+  items.push({ label: "全ページ+撮影画像出力(.zip)", action: exportAllWithPhotos, disabled: noBase });
   items.push("-");
   items.push({ label: S.placeMode ? "新規配置: ON(タップでOFFにする)" : "新規配置: OFF(タップでONにする)", action: () => setPlaceMode(!S.placeMode) });
+  items.push({ label: `用紙: ${paperLabel()}…`, action: showPaperPanel });
   items.push({ label: "ページの入れ替え…", action: reorderPages, disabled: noBase || pageCount() < 2 });
   items.push({ label: S.gpsOn ? "GPS機能を使用する: ON(タップでOFFにする)" : "GPS機能を使用する: OFF(タップでONにする)", action: () => setGpsEnabled(!S.gpsOn) });
   items.push("-");
@@ -2491,7 +2489,7 @@ async function showPhotos() {
 // ---------------------------------------------------------------- 使い方 ---
 const HELP_STEPS = [
   ["1. 図面を開く", ["「開く」: 図面(PDF・画像)も、編集ファイル(.annot)も開けます。.annot には図面も入っているので、これ1つで開き直せます。", "「追加」: 開いている作業の最後に、図面を足します。順番は メニュー → ページの入れ替え で変えられます。"]],
-  ["2. 用紙を決める", ["「用紙」ボタンで、A4・A3など、向き、余白、解像度を選びます。既定は「A4・横」です。", "番号・矢印の大きさは「用紙の上での大きさ」です。大きさの違う図面でも、共通ステータスが同じなら、用紙に対して同じ大きさになります。"]],
+  ["2. 用紙を決める", ["メニュー →「用紙」で、A4・A3など、向き、余白、解像度を選びます。既定は「A4・横」です。", "番号・矢印の大きさは「用紙の上での大きさ」です。大きさの違う図面でも、共通ステータスが同じなら、用紙に対して同じ大きさになります。"]],
   ["3. 番号を置く", ["メニュー → 新規配置 ON のとき、図面の空いている所をダブルタップ(ダブルクリック)すると、〇つきの番号が置かれます。", "番号は「次の番号」から自動で付きます。置いた〇はドラッグで動かせます。"]],
   ["4. 矢印を付ける", ["置くときに、そのままドラッグすると矢印の向きが決まります。", "選んだ番号の矢印の先端の●をドラッグすると、向き・長さを変えられます。長押し(右クリック)で、矢印の追加などのメニューが出ます。"]],
   ["5. 共通ステータスを決める", ["文字サイズ・矢印の長さと太さ・色を決めて「更新」を押すと、「共通」にしている番号すべてに反映されます。", "表の「共通」列をタップして OFF にすると、その番号だけ個別の値にできます。"]],
@@ -2520,6 +2518,15 @@ function showHelp() {
     .then(() => $("#modal").classList.remove("wide"));
 }
 
+/** 図面の左下・右下の、ページ移動の三角ボタン。行き先のページ数(「3/3」)を出す。行けない向きは出さない */
+function updatePageNav() {
+  const total = pageCount(), cur = S.curPage;
+  const L = $("#btnPrev"), R = $("#btnNext");
+  const showL = !!S.base && total > 1 && cur > 0, showR = !!S.base && total > 1 && cur < total - 1;
+  L.parentElement.hidden = !showL; R.parentElement.hidden = !showR;
+  if (showL) L.textContent = `${cur}/${total}`;
+  if (showR) R.textContent = `${cur + 2}/${total}`;
+}
 function changePage(d) {
   if (S.base && S.curPage + d >= 0 && S.curPage + d < pageCount()) goPage(S.curPage + d);
 }
@@ -2545,7 +2552,6 @@ function bind() {
   $("#btnPrev").onclick = () => changePage(-1);
   $("#btnNext").onclick = () => changePage(1);
   $("#btnFit").onclick = fit;
-  $("#btnPaper").onclick = showPaperPanel;
   $("#btnApply").onclick = applyCommon;
   $("#btnInsert").onclick = insertRowBelow;
   $("#btnDelRow").onclick = deleteSelected;
@@ -2589,7 +2595,6 @@ function init() {
   setGpsEnabled(loadGpsPref(), true);
   setPlaceMode(true, true);
   loadCommonToUI();
-  updatePaperButton();
   refreshTable();
   updateTitle();
   resize();
