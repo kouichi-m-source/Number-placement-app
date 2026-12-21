@@ -289,3 +289,16 @@ test("gps: 登録の検査・保存の形", () => {
   assert.deepEqual(C.buildAnnot({ ...base, gps: { "0:0": good } }).gps, { "0:0": good });
   assert.equal(C.buildAnnot(base).version, 3);
 });
+
+test("hitTest: 選択中の〇と矢印先端は、触れた点に近いほうを拾う", () => {
+  const a = { x: 200, y: 200, num: "1", font_size: 20, arrow: true, angle: 0, length: 40, width: 3, extra: [], colors: null };
+  const g = C.geometry(a);
+  const sh = C.arrowShapes(a, g)[0].sh;
+  const [tx, ty] = sh.tip;
+  // 先端のすぐ近く → 先端(タッチ半径内)
+  assert.equal(C.hitTest([a], tx + 3, ty, 1, 0, 0, false, true)?.part, "tip");
+  // 〇の中心 → 〇
+  assert.equal(C.hitTest([a], a.x, a.y, 1, 0, 0, false, true)?.part, "circle");
+  // 〇の縁のすぐ外(矢印の反対側) → 〇
+  assert.equal(C.hitTest([a], a.x - g.rx - g.ring / 2 - 4, a.y, 1, 0, 0, false, true)?.part, "circle");
+});
