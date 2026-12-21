@@ -36,6 +36,7 @@
     <button class="btn" id="btnFit">全体</button>
     <span class="sep"></span>
     <button class="btn" id="btnShootMode" title="ONのとき、右下に「撮影」ボタンが出ます。番号を選んで押すと、その番号の写真を撮ります">撮影モード</button>
+    <button class="btn" id="btnGps" hidden title="GPSで現在地に次の番号を出します(初回は図面の2点を登録します)。メニューの「GPS機能を使用する」がONのときだけ出ます">GPS</button>
     <span class="grow"></span>
     <button class="btn" id="btnPaper">用紙 ▾</button>
     <button class="btn" id="btnHelp">使い方</button>
@@ -59,6 +60,7 @@
   <div id="main">
     <div id="stage">
       <canvas id="view"></canvas>
+      <div id="gpsBar" hidden></div>
       <div id="empty">
         <div class="big">図面(PDF・画像)か、編集ファイル(.annot)を開いてください</div>
         <div><button class="btn primary" id="btnOpen2">開く</button> <button class="btn" id="btnRestore2" hidden>前回の作業を復元</button></div>

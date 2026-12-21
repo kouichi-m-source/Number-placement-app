@@ -620,10 +620,10 @@ export function validPageOrder(raw, pageCounts) {
 
 /** 保存用のデータ(version 3)。sources: [{name, type}]、order: [[図面の番号, その図面のページ(0始まり)], ...]。
  *  Web版は図面のパスを知らないので、ファイル名だけを入れる。 */
-export function buildAnnot({ sources, order, curPage, common, nextNum, paper, pages }) {
+export function buildAnnot({ sources, order, curPage, common, nextNum, paper, pages, gps = null }) {
   const outPages = {};
   for (const k of Object.keys(pages).sort((a, b) => a - b)) outPages[String(k)] = pages[k];
-  return {
+  const out = {
     version: 3,
     sources: sources.map((x) => (typeof x.data === "string" ? { path: x.name, rel: x.name, type: x.type, data: x.data } : { path: x.name, rel: x.name, type: x.type })),
     page_order: order.map(([s, p]) => [s, p]),
@@ -634,6 +634,102 @@ export function buildAnnot({ sources, order, curPage, common, nextNum, paper, pa
     paper: { size: paper.size, orient: paper.orient, margin: String(paper.margin), dpi: String(paper.dpi) },
     pages: outPages,
   };
+  if (gps && Object.keys(gps).length) out.gps = gps; // GPSの2点登録(ない場合は項目ごと入れない)
+  return out;
+}
+
+// ------------------------------------------------------------------ GPS ---
+// 図面上の2点に緯度経度を対応づけ、現在地・向きを図面の座標に直す(拡大縮小+回転+平行移動だけの変換)。
+// 図面は北が上でなくてよい。2点の位置・向きの誤差は、離れた2点を選ぶほど小さくなる。
+export const GPS_HARD_MIN_METERS = 2; // 2点がこれより近いと、変換できない
+export const GPS_MIN_METERS = 10; // 2点がこれより近いと、警告する
+export const GPS_WARN_ACC = 20; // 取得した位置の誤差(m)がこれを超えたら、警告する
+export const COMPASS_DECLINATION = -7; // コンパス(磁北)→真北の補正(度)。日本は西偏が約5〜9度なので、約7度を引く
+const EARTH_R = 6371008.8;
+const DEG = Math.PI / 180;
+
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+
+/** 緯度経度(基準点 lat0,lon0 から見た)を、東・北向きのメートルにする。数十〜数百mの範囲なら十分な近似 */
+export function geoToLocal(lat, lon, lat0, lon0) {
+  return { e: (lon - lon0) * DEG * Math.cos(lat0 * DEG) * EARTH_R, n: (lat - lat0) * DEG * EARTH_R };
+}
+
+/** 登録した2点({x,y,lat,lon} が2つ)から変換を作る。近すぎる・同じ位置のときは null */
+export function makeGeoMap(p1, p2) {
+  if (!p1 || !p2 || ![p1.x, p1.y, p1.lat, p1.lon, p2.x, p2.y, p2.lat, p2.lon].every(finite)) return null;
+  const { e, n } = geoToLocal(p2.lat, p2.lon, p1.lat, p1.lon);
+  const wr = e, wi = -n; // 図面は下向きが+yなので、北を-yにそろえる(鏡映にならない)
+  const dist = Math.hypot(wr, wi);
+  const ur = p2.x - p1.x, ui = p2.y - p1.y;
+  if (dist < GPS_HARD_MIN_METERS || Math.hypot(ur, ui) < 1) return null;
+  // 複素数の割り算: A = (u2-u1) / w2  (A = 1mあたりのピクセル数 × 回転)
+  const d2 = wr * wr + wi * wi;
+  return { lat0: p1.lat, lon0: p1.lon, x0: p1.x, y0: p1.y, ar: (ur * wr + ui * wi) / d2, ai: (ui * wr - ur * wi) / d2, meters: dist };
+}
+
+/** 緯度経度 → 図面のピクセル座標 */
+export function geoToImage(map, lat, lon) {
+  const { e, n } = geoToLocal(lat, lon, map.lat0, map.lon0);
+  const wr = e, wi = -n;
+  return { x: map.x0 + map.ar * wr - map.ai * wi, y: map.y0 + map.ar * wi + map.ai * wr };
+}
+
+/** 1mが図面の何ピクセルか */
+export function pxPerMeter(map) {
+  return Math.hypot(map.ar, map.ai);
+}
+
+/** 図面を北上から何度回しているか(度。+は図面の上が北より時計回りにずれている)。表示用 */
+export function mapRotationDeg(map) {
+  return Math.atan2(map.ai, map.ar) / DEG;
+}
+
+/** 方位(真北から時計回りの度)→ 図面での矢印の向き(0=右、90=上、反時計回り。注記の angle と同じ) */
+export function headingToAngle(map, headingDeg) {
+  const h = headingDeg * DEG;
+  const wr = Math.sin(h), wi = -Math.cos(h);
+  const dr = map.ar * wr - map.ai * wi, di = map.ar * wi + map.ai * wr;
+  return (((Math.atan2(-di, dr) / DEG) % 360) + 360) % 360;
+}
+
+/** 角度aからbへ、近い回り方で比率tだけ進めた角度(度) */
+export function lerpAngle(a, b, t) {
+  const d = ((((b - a) % 360) + 540) % 360) - 180;
+  return (((a + d * t) % 360) + 360) % 360;
+}
+
+/** 端末の向き(alpha, beta, gamma)から、背面が向いている方位(磁北から時計回りの度)を出す。Android(絶対方位)用 */
+export function compassFromOrientation(alpha, beta, gamma) {
+  const x = (beta || 0) * DEG, y = (gamma || 0) * DEG, z = (alpha || 0) * DEG;
+  const cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  const vx = -cZ * sY - sZ * sX * cY;
+  const vy = -sZ * sY + cZ * sX * cY;
+  let h = Math.atan(vx / vy);
+  if (vy < 0) h += Math.PI; else if (vx < 0) h += 2 * Math.PI;
+  return ((h / DEG) % 360 + 360) % 360;
+}
+
+/** 読み込んだ登録(1ページ分)を検査して整える。使えなければ null */
+export function cleanGpsPair(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const pick = (q) => {
+    if (!q || typeof q !== "object") return null;
+    const o = { x: Number(q.x), y: Number(q.y), lat: Number(q.lat), lon: Number(q.lon) };
+    if (!Object.values(o).every(Number.isFinite) || Math.abs(o.lat) > 90 || Math.abs(o.lon) > 180) return null;
+    if (finite(q.acc) && q.acc >= 0) o.acc = q.acc;
+    return o;
+  };
+  const p1 = pick(raw.p1), p2 = pick(raw.p2);
+  if (!p1 || !p2 || !makeGeoMap(p1, p2)) return null;
+  return { p1, p2 };
+}
+
+/** 登録の保存先の名前: 図面の番号とそのページ("2:0")。ページの入れ替えをしても、登録が付いて回る */
+export const gpsKey = (s, p) => `${s}:${p}`;
+export function parseGpsKey(k) {
+  const m = /^(\d+):(\d+)$/.exec(String(k));
+  return m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : null;
 }
 
 // ---------------------------------------------------------------- PNG ---

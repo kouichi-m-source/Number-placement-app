@@ -216,3 +216,76 @@ test("ensureAnnExtras: memo と id を揃える", () => {
   assert.equal(pages[0][1].id, "keep");
   assert.equal(pages[0][1].memo, "");
 });
+
+// ---------------------------------------------------------------- GPS ---
+const M_PER_DEG = 6371008.8 * Math.PI / 180; // 緯度1度あたりのm(core.js と同じ球)
+const M_LAT = 1 / M_PER_DEG; // 緯度1mあたりの度
+const P1 = { x: 100, y: 500, lat: 35.0, lon: 139.0 };
+const mkNorth = (m) => ({ x: 100, y: 500 - 10 * m, lat: 35.0 + m * M_LAT, lon: 139.0 }); // 北へ m メートル(1mあたり10px、北が上)
+
+test("gps: 北が上の図面。2点が自分自身に戻り、縮尺と向きが出る", () => {
+  const p2 = mkNorth(10);
+  const map = C.makeGeoMap(P1, p2);
+  assert.ok(map);
+  close(C.pxPerMeter(map), 10, "px/m");
+  close(C.mapRotationDeg(map), 0, "rot");
+  const a = C.geoToImage(map, P1.lat, P1.lon), b = C.geoToImage(map, p2.lat, p2.lon);
+  close([a.x, a.y], [100, 500], "p1");
+  close([b.x, b.y], [100, 400], "p2");
+  const e = C.geoToImage(map, 35.0, 139.0 + 10 / (M_PER_DEG * Math.cos(35 * Math.PI / 180))); // 東へ10m → 右へ100px
+  close([e.x, e.y], [200, 500], "east 10m");
+  close(C.headingToAngle(map, 0), 90, "北=上");
+  close(C.headingToAngle(map, 90), 0, "東=右");
+  close(C.headingToAngle(map, 180), 270, "南=下");
+  close(C.headingToAngle(map, 270), 180, "西=左");
+});
+
+test("gps: 図面が回っていても(東が下の図面)向きが合う", () => {
+  const lonPerM = 1 / (M_PER_DEG * Math.cos(35 * Math.PI / 180));
+  const p2 = { x: 100, y: 600, lat: 35.0, lon: 139.0 + 10 * lonPerM }; // 東へ10m → 下へ100px
+  const map = C.makeGeoMap(P1, p2);
+  close(C.mapRotationDeg(map), 90, "rot");
+  close(C.headingToAngle(map, 90), 270, "東=下");
+  close(C.headingToAngle(map, 0), 0, "北=右");
+  // 鏡映にならない: 北東へ進むと「右下」ではなく「右」+「下」の組み合わせ(北=右、東=下)
+  const ne = C.geoToImage(map, 35.0 + 10 * M_LAT, 139.0 + 10 * lonPerM);
+  close([ne.x, ne.y], [200, 600], "北東");
+});
+
+test("gps: 近すぎる・同じ位置・数値でない2点は変換しない", () => {
+  assert.equal(C.makeGeoMap(P1, { ...P1, x: 300 }), null); // 同じ緯度経度
+  assert.equal(C.makeGeoMap(P1, { ...mkNorth(1), x: 100, y: 500 }), null); // 図面上の同じ位置
+  assert.equal(C.makeGeoMap(P1, mkNorth(1)), null); // 2m未満
+  assert.ok(C.makeGeoMap(P1, mkNorth(3)));
+  assert.equal(C.makeGeoMap(P1, { ...mkNorth(10), lat: NaN }), null);
+  assert.equal(C.makeGeoMap(null, P1), null);
+});
+
+test("gps: 角度の補間・コンパスの計算", () => {
+  close(C.lerpAngle(350, 10, 0.5), 0, "350→10");
+  close(C.lerpAngle(10, 350, 0.5), 0, "10→350");
+  close(C.lerpAngle(0, 90, 0.5), 45, "0→90");
+  close(C.lerpAngle(0, 90, 1), 90, "t=1");
+  close(C.compassFromOrientation(0, 90, 0), 0, "立てて持つ(背面=カメラ側)が北向き");
+  close(C.compassFromOrientation(90, 90, 0), 270, "alpha=90 → 西向き");
+  close(C.compassFromOrientation(270, 90, 0), 90, "alpha=270 → 東向き");
+  close(C.compassFromOrientation(180, 90, 0), 180, "alpha=180 → 南向き");
+  assert.ok(Number.isNaN(C.compassFromOrientation(0, 0, 0)), "真上や真下を向いているときは向きが決まらない");
+});
+
+test("gps: 登録の検査・保存の形", () => {
+  const good = { p1: { ...P1, acc: 5 }, p2: mkNorth(10) };
+  assert.deepEqual(C.cleanGpsPair(good).p1, { x: 100, y: 500, lat: 35, lon: 139, acc: 5 });
+  assert.equal(C.cleanGpsPair({ p1: P1 }), null);
+  assert.equal(C.cleanGpsPair({ p1: P1, p2: { ...P1, lat: 95 } }), null);
+  assert.equal(C.cleanGpsPair({ p1: P1, p2: { ...mkNorth(10), x: "abc" } }), null);
+  assert.equal(C.cleanGpsPair("x"), null);
+  assert.equal(C.gpsKey(2, 0), "2:0");
+  assert.deepEqual(C.parseGpsKey("2:13"), [2, 13]);
+  assert.equal(C.parseGpsKey("a:1"), null);
+  const base = { sources: [{ name: "a.png", type: "image" }], order: [[0, 0]], curPage: 0, common: C.defaultCommon(), nextNum: 1, paper: { size: "A4", orient: "横", margin: "10", dpi: "200" }, pages: {} };
+  assert.equal("gps" in C.buildAnnot(base), false, "登録がなければ項目を入れない");
+  assert.equal("gps" in C.buildAnnot({ ...base, gps: {} }), false);
+  assert.deepEqual(C.buildAnnot({ ...base, gps: { "0:0": good } }).gps, { "0:0": good });
+  assert.equal(C.buildAnnot(base).version, 3);
+});
