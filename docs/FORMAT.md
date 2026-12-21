@@ -1,6 +1,6 @@
 # 編集ファイル(.annot)の仕様
 
-Win版(`zumen_annot.pyw`)とWeb版(`web/`)は、同じ編集ファイル(`.annot`)を読み書きします。
+Web版(`web/`)が読み書きする編集ファイル(`.annot`)の形式です。以前のWin版(`legacy/win-app/zumen_annot.pyw`)も同じ形式でした。
 この文書は、2つのアプリが守る共通の取り決めです。形式を変えるときは、必ず両方を同時に直し、
 この文書の `version` を更新してください。
 
@@ -87,7 +87,7 @@ Win版(`zumen_annot.pyw`)とWeb版(`web/`)は、同じ編集ファイル(`.annot
 ## 描き方・計算の決まり
 
 画面の見た目と書き出しの結果が同じになるよう、次の式を共通にしています。
-実装は Win版 `zumen_annot.pyw` の同名の関数と、Web版 `web/core.js` にあります。
+実装は Web版 `web/core.js` にあります(以前のWin版 `legacy/win-app/zumen_annot.pyw` の同名の関数と同じ計算です)。
 
 - 〇の枠の太さ: `max(1.5, font_size × 0.09)`
 - 〇の大きさ: 番号の文字の幅で決まる。1〜2桁は円、それより長い番号(3桁以上・複数番号)は横に伸びる楕円(`circleRadii`)
@@ -102,7 +102,7 @@ Win版(`zumen_annot.pyw`)とWeb版(`web/`)は、同じ編集ファイル(`.annot
 ```
 python3 web/tests/make_pyref.py   # Win版の計算結果(pyref.json)を作り直す
 node --test web/tests/core.test.mjs
-python3 web/tests/test_gps_win.py  # Win版が gps を保持するかの確認
+python3 legacy/win-app/tests/test_gps_win.py  # (停止中のWin版)gps を保持するかの確認
 ```
 
-(`make_pyref.py` は `zumen_annot.pyw` を読み込むので、リポジトリの直下から実行します。)
+(`pyref.json` は保存済みの基準値です。作り直す `legacy/win-app/tests/make_pyref.py` は、停止中のWin版を読み込みます。)

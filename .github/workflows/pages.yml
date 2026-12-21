@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      - name: Core logic tests (compared with the Windows version's results)
+      - name: Core logic tests (compared with saved reference values)
         run: node --test web/tests/core.test.mjs
 
   deploy:

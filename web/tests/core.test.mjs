@@ -1,5 +1,5 @@
-// Win版(Python)の計算結果(pyref.json)と、Web版 core.js の結果が一致するかを確かめるテスト
-// 実行: node --test web/tests/   (pyref.json は web/tests/make_pyref.py で作り直せる)
+// 保存してある基準の値(pyref.json。もとは Win版(Python)の計算結果)と、Web版 core.js の結果が一致するかを確かめるテスト
+// 実行: node --test web/tests/core.test.mjs   (Win版は legacy/win-app/ に移した。pyref.json を作り直す道具は legacy/win-app/tests/make_pyref.py)
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

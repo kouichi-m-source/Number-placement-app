@@ -25,7 +25,7 @@ PIL.ImageTk = sys.modules["PIL.ImageTk"]
 
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-src = (HERE.parent.parent / "zumen_annot.pyw").read_text(encoding="utf-8")
+src = (HERE.parent / "zumen_annot.pyw").read_text(encoding="utf-8")
 mod = types.ModuleType("zumen")
 mod.__dict__["__name__"] = "zumen"
 exec(compile(src, "zumen_annot.pyw", "exec"), mod.__dict__)
@@ -119,5 +119,5 @@ old = {"colors": {"text": "#FF0000", "circle": "#0000FF", "arrow": "#00A000"}, "
 out["migrate_old_in"] = old
 out["migrate_old"] = {"pages": {str(k): v for k, v in Z.migrate_loaded(json.loads(json.dumps(old)))[0].items()}, "common": Z.migrate_loaded(json.loads(json.dumps(old)))[1]}
 out["free_angle"] = [[[], Z.free_angle([])], [[45], Z.free_angle([45.0])], [[45, 200], Z.free_angle([45.0, 200.0])], [[0, 90, 180], Z.free_angle([0.0, 90.0, 180.0])]]
-json.dump(out, open(HERE / "pyref.json", "w", encoding="utf-8"), ensure_ascii=False)
+json.dump(out, open(HERE.parents[2] / "web" / "tests" / "pyref.json", "w", encoding="utf-8"), ensure_ascii=False)
 print("ok", len(out["geometry"]), "geoms", len(hits), "hits")

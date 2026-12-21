@@ -24,7 +24,7 @@ stub("PIL.ImageTk")
 PIL.ImageTk = sys.modules["PIL.ImageTk"]
 
 HERE = Path(__file__).resolve().parent
-src = (HERE.parent.parent / "zumen_annot.pyw").read_text(encoding="utf-8")
+src = (HERE.parent / "zumen_annot.pyw").read_text(encoding="utf-8")
 Z = types.ModuleType("zumen")
 Z.__dict__["__name__"] = "zumen"
 exec(compile(src, "zumen_annot.pyw", "exec"), Z.__dict__)

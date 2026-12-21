@@ -1,3 +1,5 @@
+# 【停止中】Win版(exe)のビルド用。Web版だけにしたため、.github/workflows/ から外してあります(拡張子 .disabled)。
+# 再開するときは、legacy/win-app/ の中身をリポジトリの直下へ戻し、このファイルを .github/workflows/release.yml に戻してください。
 name: Release
 
 on:
