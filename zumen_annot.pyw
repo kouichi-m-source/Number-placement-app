@@ -1171,7 +1171,7 @@ class App:
             "・表の上の「配置/未配置/重複/欠番」は集計です。欠番は、1から最大の番号までの抜けです\n"
             "・表で行を選んで右クリック > 下に行を挿入: 未配置の行ができます。番号を入力して\n"
             "  行を選んだまま図面をダブルクリックすると、その位置に配置されます(番号が空なら自動採番)\n"
-            "・Ctrl+ホイール: 拡大縮小 / 右・中ボタンドラッグ: 画面移動 / Delete: 削除 / Esc: 選択解除\n"
+            "・ホイール: ポインターを中心に拡大縮小 / 右・中ボタンドラッグ: 画面移動 / Delete: 削除 / Esc: 選択解除\n"
             "・用紙を選ぶと、画面に用紙の枠(実線)と余白の内側(青い破線)を表示し、PNGも用紙サイズで書き出します\n"
             "・「開く」は図面(PDF・画像)も編集ファイルも開けます。「追加」で、開いている作業の最後に図面を足せます\n"
             "・編集 > ページの入れ替え で、ページの順番を変えられます(注記はページといっしょに動きます)\n"
@@ -1613,12 +1613,10 @@ class App:
 
     def on_wheel(self, e, direction=None):
         d = direction if direction is not None else (1 if e.delta > 0 else -1)
-        if e.state & 0x4:  # Ctrl
-            self.set_zoom(self.zoom * (1.15 if d > 0 else 1 / 1.15), anchor=(e.x, e.y))
-        elif e.state & 0x1:  # Shift
+        if e.state & 0x1 and not e.state & 0x4:  # Shift+ホイール: 左右の移動
             self.canvas.xview_scroll(-d * 3, "units")
-        else:
-            self.canvas.yview_scroll(-d * 3, "units")
+        else:  # ホイール(Ctrl付きでも同じ): マウスポインターを中心に拡大・縮小
+            self.set_zoom(self.zoom * (1.15 if d > 0 else 1 / 1.15), anchor=(e.x, e.y))
 
     def redraw_annotations(self):
         c = self.canvas

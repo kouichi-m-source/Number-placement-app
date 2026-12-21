@@ -127,17 +127,19 @@ input[type=number], input[type=text], select {
 .rcnt { font-size: 12px; color: #666; }
 
 /* 撮影ボタン(撮影モードのとき、右下に固定。表の表示・非表示に関係なく同じ位置) */
-#btnShutter { position: fixed; right: 18px; bottom: 46px; z-index: 40; min-width: 140px; height: 80px; padding: 0 22px; font: inherit; font-size: 22px; font-weight: 700; color: #fff;
+#btnShutter { position: fixed; right: 18px; bottom: 46px; z-index: 40; min-width: 190px; height: 80px; padding: 0 22px; font: inherit; font-size: 22px; font-weight: 700; color: #fff;
   background: linear-gradient(#4a93e6, #2f7fd8); border: 2px solid #1f5fa8; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.35); touch-action: manipulation; }
 #btnShutter:active { transform: translateY(1px); filter: brightness(.92); }
 
-/* GPS(図面の上に重ねる案内バー) */
-#gpsBar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px;
-  padding: 6px 10px; background: rgba(255,255,255,.96); border: 1px solid #1f5fa8; border-radius: 12px; box-shadow: 0 3px 12px rgba(0,0,0,.3); font-size: 14px; line-height: 1.4; }
+/* GPS(案内と操作のボタン)。ふだんは右の表の上。表を隠しているときだけ、図面の上に重ねる */
+#gpsBar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; padding: 6px 8px; background: #e9f1fc; border: 1px solid #2f7fd8; border-radius: 10px; font-size: 13px; line-height: 1.45; }
 #gpsBar[hidden] { display: none; }
-#gpsBar .gpsinfo { flex: 1 1 auto; min-width: 0; text-align: center; }
+#gpsBar.floating { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 30; max-width: calc(100% - 16px); margin: 0; justify-content: center; background: rgba(255,255,255,.96); box-shadow: 0 3px 12px rgba(0,0,0,.3); font-size: 14px; }
+#gpsBar .gpsinfo { flex: 1 1 100%; min-width: 0; }
+#gpsBar.floating .gpsinfo { flex: 1 1 auto; text-align: center; }
 #gpsBar .gpsinfo b { color: #1f5fa8; }
 #gpsBar .gpsinfo .warn { color: #b3261e; }
+#gpsBar .btn { min-height: 34px; }
 
 /* 使い方・写真の一覧 */
 .help { max-height: 62vh; overflow-y: auto; margin: 0 0 12px; padding-right: 4px; line-height: 1.6; font-size: 14px; -webkit-overflow-scrolling: touch; }
