@@ -1,5 +1,5 @@
 // 番号配置アプリ(Web版) canvas への描画(画面表示と PNG 書き出しで共通)
-import { geometry, arrowShapes } from "./core.js";
+import { geometry, arrowShapes, annFont } from "./core.js";
 
 export const FONT = 'Arial, "Helvetica Neue", Helvetica, "Hiragino Sans", "Noto Sans JP", sans-serif';
 
@@ -26,7 +26,7 @@ export function drawAnnotation(ctx, a) {
   ctx.lineWidth = g.ring;
   ctx.strokeStyle = a.c_circle;
   ctx.stroke();
-  ctx.font = `bold ${Math.max(1, a.font_size)}px ${FONT}`;
+  ctx.font = annFont(a, a.font_size);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = a.c_text;

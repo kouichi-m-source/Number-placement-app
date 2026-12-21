@@ -19,7 +19,7 @@ const S = {
   annotName: null, fileHandle: null, pickedHandles: new Map(), dirty: false, undo: [], redo: [],
   paper: { size: "A4", orient: "横", margin: "10", dpi: "200" },
   sortMode: 0, placeMode: true, shootNum: null,
-  pend: { font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
+  pend: { font: "gothic", bold: true, font_size: "28", length: "80", width: "4", c_text: "#000000", c_circle: "#000000", c_arrow: "#000000" },
   drag: null, pointers: new Map(), gesture: null, ghost: null, lastTap: null, lp: null, menuAt: 0,
   touch: false, editing: null, rowLP: null, savedBackup: false,
   gpsOn: false, gps: new Map(), reg: null, follow: null, // GPS: メニューの設定 / 登録(図面とページごと)/ 2点登録の最中 / 現在地の追従
@@ -195,13 +195,14 @@ window.addEventListener("beforeunload", (e) => {
 function pendingValues() {
   const fs = parseFloat($("#pFs").value), ln = parseFloat($("#pLen").value), wd = parseFloat($("#pWid").value);
   if (![fs, ln, wd].every(Number.isFinite)) return null;
-  return { font_size: fs, length: ln, width: wd, c_text: S.pend.c_text, c_circle: S.pend.c_circle, c_arrow: S.pend.c_arrow };
+  return { font: $("#pFont").value, bold: S.pend.bold, font_size: fs, length: ln, width: wd, c_text: S.pend.c_text, c_circle: S.pend.c_circle, c_arrow: S.pend.c_arrow };
 }
 function refreshPending() {
   const pv = pendingValues();
   let diff = pv === null;
   if (!diff) {
-    diff = ["font_size", "length", "width"].some((k) => Math.abs(pv[k] - S.common[k]) > 1e-9)
+    diff = pv.font !== S.common.font || pv.bold !== S.common.bold
+      || ["font_size", "length", "width"].some((k) => Math.abs(pv[k] - S.common[k]) > 1e-9)
       || C.COLOR_FIELDS.some(([k]) => String(pv[k]).toLowerCase() !== String(S.common[k]).toLowerCase());
   }
   $("#pending").textContent = diff ? "※未更新(「更新」で反映)" : "";
@@ -215,7 +216,11 @@ function updateColorButtons() {
     b.textContent = C.colorName(hx);
   }
 }
+function showBoldButton() { $("#pBold").setAttribute("aria-pressed", String(S.pend.bold)); }
 function loadCommonToUI() {
+  $("#pFont").value = S.common.font;
+  S.pend.bold = S.common.bold;
+  showBoldButton();
   $("#pFs").value = C.fmtG(S.common.font_size);
   $("#pLen").value = C.fmtG(S.common.length);
   $("#pWid").value = C.fmtG(S.common.width);
@@ -1279,8 +1284,8 @@ function refreshTable() {
     let status_ = "", cls = "";
     if (!C.isPlaced(a)) { status_ = "未配置"; cls = "unplaced"; }
     else if (info.dup_rows.has(`${r.pg}:${r.idx}`)) { status_ = "重複"; cls = "dup"; }
-    html += rowHtml(`${r.pg}:${r.idx}`, C.tableRowValues(r.pg, a, status_), cls, a.memo || "");
-    (a.extra || []).forEach((e, k) => { html += rowHtml(`${r.pg}:${r.idx}:${k + 1}`, C.tableChildValues(r.pg, e, k + 1), "child"); });
+    html += rowHtml(`${r.pg}:${r.idx}`, C.tableRowValues(r.pg, a, status_).concat(C.tableFontValues(a)), cls, a.memo || "");
+    (a.extra || []).forEach((e, k) => { html += rowHtml(`${r.pg}:${r.idx}:${k + 1}`, C.tableChildValues(r.pg, e, k + 1).concat(["", ""]), "child"); });
   }
   html += "</tbody>";
   const tbl = $("#tbl");
@@ -1364,6 +1369,7 @@ function onTableClick(e) {
       return;
     }
     if (cid === "com") toggleCommon(a);
+    else if (cid === "bd") tableEdit(iid, cid, td); // 太字は、選んでいなくても1回のタップで切り替える
     else if (cid === "arw" && C.isPlaced(a)) {
       pushUndo(); a.arrow = !a.arrow; refreshTable(); requestDraw();
     } else if (wasSel) tableEdit(iid, cid, td);
@@ -1410,6 +1416,11 @@ function tableEdit(iid, cid, td) {
   if (["com", "arw", "pg", "st"].includes(cid)) return;
   if (cid in C.COMMON_CELLS && a.common) { status(NEED_OFF); return; }
   if (cid === "ang" && !C.isPlaced(a)) return;
+  if (cid === "bd") { pushUndo(); a.bold = a.bold === false; refreshTable(); requestDraw(); return; }
+  if (cid === "fn") {
+    showMenu(C.FONT_LIST.map(([key, name]) => ({ label: (a.font === key ? "✓ " : "") + name, action: () => { if (a.font === key) return; pushUndo(); a.font = key; refreshTable(); requestDraw(); } })), r.left, r.bottom + 2);
+    return;
+  }
   if (["ct", "cc", "ca"].includes(cid)) {
     const key = C.COMMON_CELLS[cid];
     showPalette(r.left, r.bottom + 2, a[key], (hx) => setColorValue(a, key, hx));
@@ -2533,6 +2544,9 @@ function bind() {
   $("#btnDelRow").onclick = deleteSelected;
   $("#btnRenum").onclick = renumber;
   for (const id of ["#pFs", "#pLen", "#pWid"]) $(id).addEventListener("input", refreshPending);
+  for (const [k, nm] of C.FONT_LIST.map((f) => [f[0], f[1]])) { const o = document.createElement("option"); o.value = k; o.textContent = nm; $("#pFont").appendChild(o); }
+  $("#pFont").addEventListener("change", refreshPending);
+  $("#pBold").onclick = () => { S.pend.bold = !S.pend.bold; showBoldButton(); refreshPending(); };
   const pick = (btn, key) => { $(btn).onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     showPalette(r.left, r.bottom + 4, S.pend[key], (hx) => { S.pend[key] = hx; updateColorButtons(); refreshPending(); });

@@ -113,8 +113,10 @@ test("hit_test", () => {
 
 test("migrate (old format)", () => {
   const r = C.migrateLoaded(C.clone(ref.migrate_old_in));
-  assert.deepEqual(r.common, ref.migrate_old.common);
-  assert.deepEqual(Object.fromEntries(Object.entries(r.pages).map(([k, v]) => [String(k), v])), ref.migrate_old.pages);
+  // フォント・太字の項目は、あとから足したもの(基準値にはない)。古い形式は、ゴシック・太字で開く
+  const noFont = (o) => { const { font, bold, ...rest } = o; assert.equal(font, "gothic"); assert.equal(bold, true); return rest; };
+  assert.deepEqual(noFont(r.common), ref.migrate_old.common);
+  assert.deepEqual(Object.fromEntries(Object.entries(r.pages).map(([k, v]) => [String(k), v.map(noFont)])), ref.migrate_old.pages);
 });
 
 test("free_angle", () => {
@@ -315,4 +317,18 @@ test("GPSの登録: 図面の大きさ(w,h)の保持と、他ページでの使�
   const sc = C.scaleGpsPair(pair, 2000, 1400);
   assert.deepEqual([sc.p1.x, sc.p2.y, sc.w, sc.h], [200, 1200, 2000, 1400]);
   assert.equal(sc.p2.lat, 35.0005);
+});
+
+test("数字のフォント・太字: 古い注記は標準、〇の幅はフォントで変わる、不正な値は標準に戻る", () => {
+  const a = C.makeAnn(C.defaultCommon(), 10, 10, "12", 0, true);
+  assert.equal(a.font, "gothic"); assert.equal(a.bold, true);
+  assert.ok(C.annFont({ font_size: 20 }, 20).startsWith("bold 20px Arial"));
+  assert.ok(C.annFont({ font_size: 20, bold: false, font: "mincho" }, 20).startsWith("20px \"Hiragino Mincho"));
+  const wide = { ...a, num: "123", font: "futo" }, norm = { ...a, num: "123" };
+  assert.ok(C.circleRadii(wide)[0] > C.circleRadii(norm)[0]);
+  assert.deepEqual(C.circleRadii({ ...a, font: undefined }), C.circleRadii(a));
+  const m = C.migrateLoaded({ version: 3, common: { font: "xxx", bold: false }, pages: { 0: [{ x: 1, y: 1, num: "1", font: "mono" }, { x: 2, y: 2, num: "2", font: "zzz" }] } });
+  assert.equal(m.common.font, "gothic"); assert.equal(m.common.bold, false);
+  assert.equal(m.pages[0][0].font, "mono"); assert.equal(m.pages[0][1].font, "gothic"); assert.equal(m.pages[0][1].bold, false);
+  assert.deepEqual(C.tableFontValues(m.pages[0][0]), ["等幅", "☐"]);
 });
