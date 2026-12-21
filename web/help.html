@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使い方 - 番号配置アプリ</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root { --blue: #1f5fa8; --line: #d6d9df; --bg: #f4f5f8; --warn: #b3261e; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+  body { margin: 0; font: 16px/1.8 -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif; color: #222; background: var(--bg); }
+  .layout { display: flex; min-height: 100vh; }
+  nav { position: sticky; top: 0; align-self: flex-start; width: 250px; flex: none; height: 100vh; overflow-y: auto; padding: 18px 12px 24px; background: #fff; border-right: 1px solid var(--line); }
+  nav h2 { margin: 0 0 10px 8px; font-size: 15px; color: var(--blue); }
+  nav a { display: block; padding: 7px 10px; margin: 1px 0; border-radius: 8px; color: #333; text-decoration: none; font-size: 14px; line-height: 1.5; }
+  nav a.sub { padding-left: 26px; font-size: 13px; color: #555; }
+  nav a:hover { background: #eef3fb; }
+  nav a.on { background: #dce9fa; color: var(--blue); font-weight: 700; }
+  main { flex: 1 1 auto; min-width: 0; max-width: 860px; padding: 24px 28px 80px; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .lead { margin: 0 0 24px; color: #555; }
+  section { margin: 0 0 40px; padding: 22px 24px 8px; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+  h2 { margin: 0 0 12px; font-size: 21px; color: var(--blue); }
+  h3 { margin: 26px 0 8px; font-size: 17px; padding-left: 10px; border-left: 4px solid var(--blue); }
+  p { margin: 8px 0; }
+  ol, ul { margin: 8px 0 12px; padding-left: 1.5em; }
+  li { margin: 4px 0; }
+  figure { margin: 14px 0 18px; }
+  figure img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+  figcaption { margin-top: 6px; font-size: 13.5px; color: #555; line-height: 1.6; }
+  .n { display: inline-flex; width: 1.35em; height: 1.35em; align-items: center; justify-content: center; border-radius: 50%; background: #e5322d; color: #fff; font-size: .8em; font-weight: 700; vertical-align: 1px; }
+  kbd, .btn { display: inline-block; padding: 0 8px; border: 1px solid #b4b8c1; border-radius: 6px; background: linear-gradient(#fff, #eceef2); font: inherit; font-size: .92em; line-height: 1.6; white-space: nowrap; }
+  .blue { background: #2f7fd8; color: #fff; border-color: #2f7fd8; }
+  .note, .warn, .tip { margin: 14px 0; padding: 12px 16px; border-radius: 10px; font-size: 15px; line-height: 1.7; }
+  .note { background: #eef3fb; border: 1px solid #c5d6ee; }
+  .tip { background: #eef7ee; border: 1px solid #c3dec3; }
+  .warn { background: #fdecea; border: 1px solid #f0b5b0; color: #5c1612; }
+  .warn b { color: var(--warn); }
+  .steps { counter-reset: s; list-style: none; padding-left: 0; }
+  .steps > li { counter-increment: s; position: relative; margin: 14px 0; padding-left: 44px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 30px; height: 30px; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 700; text-align: center; line-height: 30px; }
+  table { border-collapse: collapse; margin: 12px 0 16px; width: 100%; font-size: 15px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: #f0f3f8; white-space: nowrap; }
+  #tocBtn { display: none; }
+  @media (max-width: 820px) {
+    .layout { display: block; }
+    nav { position: fixed; z-index: 10; left: 0; top: 0; width: 82%; max-width: 320px; transform: translateX(-102%); transition: transform .22s; box-shadow: 4px 0 18px rgba(0,0,0,.25); }
+    nav.open { transform: none; }
+    #tocBtn { display: block; position: fixed; z-index: 11; right: 12px; bottom: 14px; padding: 12px 20px; border: 0; border-radius: 999px; background: var(--blue); color: #fff; font: 700 15px inherit; box-shadow: 0 3px 10px rgba(0,0,0,.35); }
+    main { padding: 16px 12px 90px; }
+    section { padding: 16px 14px 4px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav id="toc" aria-label="目次">
+  <h2>目次</h2>
+  <a href="#intro">1. はじめに・画面の見かた</a>
+  <a href="#open">2. 図面を開く・追加する</a>
+  <a href="#paper">3. 用紙を決める</a>
+  <a href="#place">4. 番号と矢印を置く</a>
+  <a href="#common">5. 共通ステータス</a>
+  <a href="#table">6. 表で確認・編集する</a>
+  <a href="#camera">7. 写真を撮る(カメラ起動)</a>
+  <a href="#gps">8. GPSで現在地に番号を出す</a>
+  <a class="sub" href="#gps-warn">注意(誤差について)</a>
+  <a class="sub" href="#gps-on">GPSをONにする</a>
+  <a class="sub" href="#gps-reg">最初の2点を登録する</a>
+  <a class="sub" href="#gps-follow">追従と撮影</a>
+  <a class="sub" href="#gps-example">使い方の例(撮影→向き調整→次の地点)</a>
+  <a class="sub" href="#gps-adjust">動く番号を手で直す</a>
+  <a class="sub" href="#gps-pages">他のページで登録を使う</a>
+  <a class="sub" href="#gps-tips">精度を上げるコツ</a>
+  <a href="#pages">9. ページの移動・入れ替え</a>
+  <a href="#save">10. 保存・書き出し</a>
+  <a href="#trouble">11. 困ったとき</a>
+</nav>
+<main>
+  <h1>番号配置アプリの使い方</h1>
+  <p class="lead">図面の上に、〇つきの通し番号と矢印を置いて、PNG画像にするまでの手順です。画像の赤い枠と番号(<span class="n">1</span>)は、本文の説明と対応しています。</p>
+
+  <section id="intro">
+    <h2>1. はじめに・画面の見かた</h2>
+    <p>iPad・スマホ・パソコンのブラウザで動きます。作業中の内容と図面は、ブラウザの中にも自動で保存されます。通信は使わず、図面や写真は端末の中だけで扱います。</p>
+    <figure>
+      <img src="help/02-opened.png" alt="図面を開いた画面" loading="lazy">
+      <figcaption>図面を開いた画面。<span class="n">1</span>メニュー(開く・出力・用紙など)、<span class="n">2</span>追加(図面を足す)、<span class="n">3</span>保存。右側が注記一覧の表です。</figcaption>
+    </figure>
+    <table>
+      <tr><th>場所</th><th>内容</th></tr>
+      <tr><td>1段目(左)</td><td>メニュー・追加・保存・元に戻す/やり直す・削除・全体(図面を画面に合わせる)・使い方・次の番号</td></tr>
+      <tr><td>1段目(右)</td><td>表(表を閉じているときだけ)・GPS(GPS機能をONにしたときだけ)・カメラ起動</td></tr>
+      <tr><td>2段目</td><td>共通ステータス(文字サイズ・矢印の長さと太さ・色)</td></tr>
+      <tr><td>中央</td><td>図面。複数ページのときは、左下・右下にページ移動の三角ボタン</td></tr>
+      <tr><td>右</td><td>注記一覧の表(「表を閉じる」で隠せます)。GPSを使うときは、案内が表の上に出ます</td></tr>
+    </table>
+  </section>
+
+  <section id="open">
+    <h2>2. 図面を開く・追加する</h2>
+    <figure>
+      <img src="help/01-start.png" alt="起動した直後の画面" loading="lazy">
+      <figcaption>起動した直後の画面。<span class="n">1</span>メニューから図面を開きます。</figcaption>
+    </figure>
+    <figure>
+      <img src="help/03-menu.png" alt="メニューを開いた画面" loading="lazy">
+      <figcaption><span class="n">1</span>メニューの「開く…」。<span class="n">2</span>「用紙」もここから設定します。拡張子が括弧の中に書いてあります。</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><b>メニュー → 「開く…」</b>を押します。図面(<kbd>.png</kbd>・<kbd>.pdf</kbd>)も、編集ファイル(<kbd>.annot</kbd>)も選べます。</li>
+      <li>編集ファイルは、<b>図面といっしょに選ぶ</b>と一度に開けます。<kbd>.annot</kbd> だけを選ぶと、図面を聞かれます(最近の編集ファイルは図面も入っているので、これ1つで開けます)。</li>
+      <li>あとから図面を足すときは、<b>「追加」</b>を押します。開いている作業の最後のページの後ろに入ります。複数まとめて選べます。</li>
+    </ol>
+    <div class="note">PDFは複数ページ対応です。大きすぎる図面は、表示用の画像だけ縮小して持ちます(座標は元の大きさのまま)。</div>
+  </section>
+
+  <section id="paper">
+    <h2>3. 用紙を決める</h2>
+    <figure>
+      <img src="help/04-paper.png" alt="用紙の設定" loading="lazy">
+      <figcaption>メニュー →「用紙: A4…」で開く設定。用紙・向き・余白・dpiを選びます。</figcaption>
+    </figure>
+    <ul>
+      <li>用紙は A4 / A3 / B4 / B5 と「図面サイズ」から選びます。既定は<b>A4・横</b>です。画面の点線の枠が用紙で、PNGの書き出しも同じ設定です。</li>
+      <li>番号や矢印の大きさは<b>「用紙の上での大きさ」</b>です。大きさの違う図面でも、共通ステータスの値が同じなら、用紙に対して同じ大きさで出ます。</li>
+    </ul>
+  </section>
+
+  <section id="place">
+    <h2>4. 番号と矢印を置く</h2>
+    <figure>
+      <img src="help/05-numbers.png" alt="番号を置いた画面" loading="lazy">
+      <figcaption>番号を置いた状態。<span class="n">1</span>「次の番号」。数字を直すと、次に置く番号が変わります。</figcaption>
+    </figure>
+    <h3>番号を置く</h3>
+    <ol class="steps">
+      <li>図面の空いている所を<b>ダブルタップ</b>(パソコンはダブルクリック)します。「次の番号」の番号が置かれます。</li>
+      <li>2回目のタップを<b>押したままドラッグ</b>すると、矢印の向きが決まります。</li>
+      <li>置いた〇は、ドラッグで動かせます。間違えたら「元に戻す」(↶)です。</li>
+    </ol>
+    <div class="tip">メニューの「新規配置」をOFFにすると、うっかりダブルタップしても番号が置かれません。見るだけ・選ぶだけのときに便利です。</div>
+    <h3>矢印を直す</h3>
+    <ul>
+      <li>番号を選ぶと、矢印の先に<b>●</b>が出ます。●をドラッグすると、向きと長さを変えられます。</li>
+      <li>〇と矢印の先が近いときは、<b>触れた点に近いほう</b>を拾います(同じ近さなら〇です)。</li>
+      <li><b>長押し</b>(パソコンは右クリック)で、矢印の追加・削除などのメニューが出ます。1つの〇に矢印は何本でも付けられます。</li>
+    </ul>
+    <h3>番号に複数の数字を入れる</h3>
+    <p>表の番号欄に「3,4」(カンマ)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。3桁以上や複数の番号の〇は、横に長い楕円になります。</p>
+    <h3>画面の拡大・移動</h3>
+    <ul>
+      <li>2本指のピンチで拡大縮小。パソコンは<b>マウスホイール</b>(ポインターが中心)。</li>
+      <li>空いている所を1本指でドラッグすると、画面が動きます。「全体」で図面全体に戻ります。</li>
+    </ul>
+  </section>
+
+  <section id="common">
+    <h2>5. 共通ステータス</h2>
+    <figure>
+      <img src="help/06-common.png" alt="共通ステータス" loading="lazy">
+      <figcaption>2段目が共通ステータス。<span class="n">1</span>「共通ステータス」(押すと欄をしまう)、<span class="n">2</span>「更新」。</figcaption>
+    </figure>
+    <ol class="steps">
+      <li>文字サイズ・矢印の長さと太さ・数字色・〇の枠色・矢印色を入力・選択します。</li>
+      <li><b>「更新」</b>を押すと、「共通」にしている番号すべてに反映されます。</li>
+      <li>表の「共通」列を<b>OFF</b>にした番号は、一括更新の対象から外れ、個別の値にできます。</li>
+    </ol>
+    <figure>
+      <img src="help/07-common-closed.png" alt="共通ステータスをしまった画面" loading="lazy">
+      <figcaption>左端の「共通ステータス」を押すと、欄が<span class="n">1</span>「保存」の右のボタンに縮みます。そのボタンを押すと元に戻ります。図面を広く使いたいときに。</figcaption>
+    </figure>
+  </section>
+
+  <section id="table">
+    <h2>6. 表で確認・編集する</h2>
+    <figure>
+      <img src="help/08-table.png" alt="注記一覧の表" loading="lazy">
+      <figcaption>右側の表。<span class="n">1</span>全ページの注記が並びます。<span class="n">2</span>「表を閉じる」で隠せます。</figcaption>
+    </figure>
+    <ul>
+      <li>行をタップすると、図面上の番号が選ばれます。選んだ行のセルを<b>もう一度タップ</b>すると編集できます(共通OFFの行は、文字・長さ・太さ・色。番号と角度はいつでも)。</li>
+      <li>表の上に「配置 / 未配置 / 重複 / 欠番」の集計が出ます。重複する番号の行は黄色、未配置の行は灰色です。</li>
+      <li>行を長押し(右クリック)で「下に行を挿入」。「番号を振り直す」で、欠番を詰める、または表の並びで1から連番にできます。</li>
+      <li>「番号」の見出しを押すと、昇順・降順に並べ替えます。</li>
+    </ul>
+    <figure>
+      <img src="help/09-table-closed.png" alt="表を閉じた画面" loading="lazy">
+      <figcaption>表を閉じると図面が広くなります。<span class="n">1</span>メニュー行の「表」で戻せます。</figcaption>
+    </figure>
+  </section>
+
+  <section id="camera">
+    <h2>7. 写真を撮る(カメラ起動)</h2>
+    <figure>
+      <img src="help/10-camera.png" alt="カメラ起動ボタン" loading="lazy">
+      <figcaption>右上の<span class="n">1</span>「カメラ起動」。GPS機能をONにすると、左に<span class="n">2</span>「GPS」ボタンが出ます。</figcaption>
+    </figure>
+    <ol class="steps">
+      <li>写真を撮りたい番号を選びます(GPSを使っているときは、選ばなくても大丈夫です → 8章)。</li>
+      <li><b>「カメラ起動」</b>を押すと、カメラが開きます。撮影して、採用します。</li>
+      <li>写真は「日付_時刻_番号○.jpg」の名前で、アプリ専用の保管場所に入ります。</li>
+      <li>メニュー →「写真を確認…」で一覧を見て、1枚ずつ「保存」、または「すべてZIPで保存」できます。</li>
+    </ol>
+    <div class="note">ブラウザの仕組み上、「ダウンロード」フォルダの中に専用フォルダを自動で作ることはできません。</div>
+  </section>
+
+  <section id="gps">
+    <h2>8. GPSで現在地に番号を出す</h2>
+    <p>図面の2点とその場所のGPSを登録すると、現在地が図面の上に出ます。歩きながら「カメラ起動」を押すだけで、その場所・向きに番号を置いて撮影できます。</p>
+
+    <h3 id="gps-warn">注意(誤差について)</h3>
+    <div class="warn"><b>GPSを使用した番号追従機能は誤差が数m出るため、規模の小さな図面での使用は推奨しません。</b><br>
+      スマホのGPSは、数m〜10m以上ずれることがあります。向きも、歩いているときは進行方向、止まっているときは端末のコンパスで決まり、鉄骨の近くではずれます。広い敷地・屋外の大きな図面向けの機能です。</div>
+    <p>位置情報は、https で開いたページでだけ使えます。位置情報や図面は端末の外へ送られません。</p>
+
+    <h3 id="gps-on">GPSをONにする</h3>
+    <figure>
+      <img src="help/11-gps-menu.png" alt="GPS機能のメニュー" loading="lazy">
+      <figcaption><span class="n">1</span>メニューの「GPS機能を使用する」(最初はOFF)。押すとONになり、「カメラ起動」の横に「GPS」ボタンが出ます。</figcaption>
+    </figure>
+    <p>GPSを使っている間(追従を止めている間も)、「GPS」ボタンは青くなります。案内と操作ボタンは、右の表の上に出ます。</p>
+
+    <h3 id="gps-reg">最初の2点を登録する</h3>
+    <p>図面と現地を結びつける作業です。<b>ページごとに1回</b>行います。2点は、できるだけ<b>離れた場所</b>にすると、向きのずれが小さくなります(目安は10m以上)。</p>
+    <ol class="steps">
+      <li>「GPS」ボタンを押します。案内で「始める」を押します。
+        <figure><img src="help/12-gps-start.png" alt="登録の案内" loading="lazy"><figcaption>登録の案内。</figcaption></figure>
+      </li>
+      <li>図面の上で、<b>位置のわかる場所</b>(柱・角など)を1点タップします。
+        <figure><img src="help/13-reg-1.png" alt="1点目を選ぶ" loading="lazy"><figcaption><span class="n">1</span>表の上の案内に、いま何点目かが出ます。</figcaption></figure>
+      </li>
+      <li>その<b>場所に実際に立って</b>、「ここで取得」を押します。印の位置を直したいときは、図面をタップし直します。
+        <figure><img src="help/14-reg-tap.png" alt="ここで取得" loading="lazy"><figcaption><span class="n">1</span>印をつけたあと、現地で「ここで取得」。</figcaption></figure>
+      </li>
+      <li>約10秒間、位置を平均して取得します。<b>その間は動かないでください。</b>
+        <figure><img src="help/15-reg-sampling.png" alt="取得中" loading="lazy"><figcaption><span class="n">1</span>取得中の表示。やめるときは「取得を中止」。</figcaption></figure>
+      </li>
+      <li>2点目も同じように行います。終わると「2点を登録しました」と出て、現在地の追従が始まります。</li>
+    </ol>
+    <div class="note">登録は編集ファイル(.annot)に保存されます。次に開いたときは、登録し直す必要はありません(同じ場所で使う場合)。「GPS」の案内から「1点目からやり直す」もできます。</div>
+
+    <h3 id="gps-follow">追従と撮影</h3>
+    <figure>
+      <img src="help/16-follow.png" alt="追従中の画面" loading="lazy">
+      <figcaption>登録後は、<span class="n">1</span>「次の番号」が現在地として図面の上を動きます(青い円はGPSの誤差の範囲)。<span class="n">2</span>「カメラ起動」を押すと、その場所・向きに番号が置かれます。</figcaption>
+    </figure>
+    <ul>
+      <li>歩くと、番号が図面の上を動きます。円が大きいときは、誤差が大きい状態です。</li>
+      <li>番号を選んでいない状態で「カメラ起動」を押すと、<b>その瞬間の位置と向きで番号が置かれ</b>、カメラが開きます。</li>
+      <li>向きは、歩いているときは進行方向、止まっているときはコンパスです。上の案内に「向き: 未取得」と出たときは、歩くか、端末を持ち上げてください。</li>
+    </ul>
+
+    <h3 id="gps-example">使い方の例: 撮影 → 向きだけ調整 → 次の地点</h3>
+    <p>1つの地点を撮って、向きを直し、次の地点へ進む流れです。</p>
+    <ol class="steps">
+      <li><b>地点に立って「カメラ起動」。</b>現在地に番号が置かれ、カメラが開きます。撮影して採用します。
+        <figure><img src="help/17-after-shoot.png" alt="撮影後" loading="lazy"><figcaption>番号1が現在地に置かれました。次の番号(2)は、そのまま現在地を追って動きます。</figcaption></figure>
+      </li>
+      <li><b>向きだけ直したいとき</b>は、置かれた番号をタップして選び、矢印の先の●をドラッグして向きを直します。位置はそのままです。</li>
+      <li>直し終わったら、<b>空いている所を1回タップ</b>して、選択を外します。(選んだままだと、次の「カメラ起動」は、その番号の写真の撮り直しになります。)</li>
+      <li>次の地点へ歩きます。追従は続いているので、番号(次の番号)が一緒に動きます。
+        <figure><img src="help/20-next.png" alt="次の地点へ" loading="lazy"><figcaption>次の地点で、もう一度<span class="n">1</span>「カメラ起動」。</figcaption></figure>
+      </li>
+    </ol>
+
+    <h3 id="gps-adjust">動く番号を手で直す(追従を止める)</h3>
+    <p>「置く前に、位置や向きを確認したい」ときの方法です。動いている番号を<b>タップ</b>すると、その場に置かれて、追従が止まります。</p>
+    <figure>
+      <img src="help/18-paused.png" alt="追従を止めた画面" loading="lazy">
+      <figcaption>追従を止めている間。<span class="n">1</span>案内に「追従に戻す」「GPS停止」が出ます。</figcaption>
+    </figure>
+    <ol class="steps">
+      <li>位置は〇をドラッグ、向きは矢印の先の●をドラッグして直します。
+        <figure><img src="help/19-adjusted.png" alt="向きを直した画面" loading="lazy"><figcaption>向きを直したところ(オレンジが選択中)。最初の2点の登録は、手で動かしても変わりません。</figcaption></figure>
+      </li>
+      <li>直したら、次のどちらかを押します。
+        <ul>
+          <li><b>「カメラ起動」</b>: 直した番号を撮影して、追従に戻ります。</li>
+          <li><b>「追従に戻す」</b>: 撮影はせず、追従だけに戻ります。</li>
+        </ul>
+      </li>
+    </ol>
+    <p>「GPS停止」で、GPSを止めます。止めたあとも、登録は残ります。</p>
+
+    <h3 id="gps-pages">他のページで登録を使う</h3>
+    <p>登録のないページで「GPS」を押すと、他のページの登録を使えるか聞かれます。</p>
+    <table>
+      <tr><th>他のページとの関係</th><th>選べること</th></tr>
+      <tr><td>図面の大きさが同じ(1階・2階など)</td><td>登録を<b>そのまま使う</b>(同じ建物の同じ範囲の図面のときだけ)</td></tr>
+      <tr><td>大きさは違うが縦横比が同じ</td><td>登録を<b>拡大・縮小して使う</b></td></tr>
+      <tr><td>大きさが違う</td><td>他のページの緯度経度を使い、図面の<b>2点をタップするだけ</b>で登録(現地を測り直す必要はありません)</td></tr>
+    </table>
+    <p>範囲や縮尺が違う図面にそのまま使うと、番号がずれた場所に出ます。迷ったら「タップだけで登録」を選んでください。「現地で2点を測って登録」もできます。</p>
+
+    <h3 id="gps-tips">精度を上げるコツ</h3>
+    <ul>
+      <li>登録の2点は、<b>空が開けた場所</b>・建物から離れた場所で、できるだけ<b>離して</b>取ります。</li>
+      <li>取得中の約10秒は<b>動かず</b>、端末を手で覆わないでください。</li>
+      <li>案内に出る「誤差 約○m」が小さい(5m以下)ことを確認してから取ります。</li>
+      <li>鉄骨・金属の近くでは、向き(コンパス)がずれます。そのときは、数歩歩いてから押すか、矢印の向きを手で直してください。</li>
+    </ul>
+  </section>
+
+  <section id="pages">
+    <h2>9. ページの移動・入れ替え</h2>
+    <figure>
+      <img src="help/21-pages.png" alt="ページ移動の三角ボタン" loading="lazy">
+      <figcaption>複数ページのとき、図面の<span class="n">1</span>左下・<span class="n">2</span>右下に、行き先のページ数が三角のボタンで出ます。</figcaption>
+    </figure>
+    <ul>
+      <li>押すと、そのページへ移動します(例: 2/3を見ているとき、左下は「1/3」、右下は「3/3」)。</li>
+      <li>先頭のページでは左下、最後のページでは右下が出ません。1ページだけのときは、どちらも出ません。</li>
+      <li>順番を変えるときは、メニュー →「ページの入れ替え…」です。▲▼か、左の ≡ をドラッグして並べ替えます。注記はページといっしょに動きます。</li>
+    </ul>
+  </section>
+
+  <section id="save">
+    <h2>10. 保存・書き出し</h2>
+    <h3>保存(編集ファイル .annot)</h3>
+    <ul>
+      <li>「保存」で編集ファイル(<kbd>.annot</kbd>)に保存します。<b>使っている図面も一緒に入る</b>ので、これ1つで開き直せます。GPSの登録も入ります。</li>
+      <li>Windows・Mac の Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします。別の名前にするには、メニュー →「名前を付けて保存…」です。</li>
+      <li>iPad(Safari)など、上書きに対応していないブラウザでは、保存のたびにダウンロードされます。同じ名前があると番号が付いた別ファイルになるので、新しいほうを使ってください。</li>
+    </ul>
+    <div class="warn"><b>GPSの登録が入った <kbd>.annot</kbd> には、現場の位置(緯度・経度)が含まれます。</b>GitHubなどに上げたり、関係のない人へ送ったりしないでください。</div>
+    <h3>書き出し(PNG)</h3>
+    <table>
+      <tr><th>メニューの項目</th><th>出るもの</th></tr>
+      <tr><td>表示ページ出力(.png)</td><td>いま見ているページのPNG</td></tr>
+      <tr><td>全ページ出力(.zip)</td><td>全ページのPNGをまとめたZIP</td></tr>
+      <tr><td>全ページ+撮影画像出力(.zip)</td><td>全ページのPNGと、撮影した写真を1つのZIPに</td></tr>
+    </table>
+    <p>用紙の設定どおりの画像になります。iPadでは、共有画面から「写真に保存」「ファイルに保存」を選べます。</p>
+  </section>
+
+  <section id="trouble">
+    <h2>11. 困ったとき</h2>
+    <table>
+      <tr><th>こんなとき</th><th>対処</th></tr>
+      <tr><td>新しい機能が出ない・ボタンが古い</td><td>アプリを一度完全に終了して、開き直してください(ホーム画面のアプリは、更新が次の起動で入ります)。</td></tr>
+      <tr><td>「GPS」ボタンが出ない</td><td>メニュー →「GPS機能を使用する」がOFFです。ONにしてください。</td></tr>
+      <tr><td>位置が取れない</td><td>端末の位置情報の許可(ブラウザ・アプリ)を確認してください。https のページでだけ使えます。屋内や地下では取れないことがあります。</td></tr>
+      <tr><td>番号が思った所に出ない</td><td>登録の2点が近すぎる・離れていない、または誤差が大きい可能性があります。「1点目からやり直す」で、空の開けた離れた2点を取り直してください。</td></tr>
+      <tr><td>圏外・オフラインで使いたい</td><td>一度開いたあとは、機内モードでも使えます。現場へ行く前に、一度開いて読み込み終わっておいてください。</td></tr>
+      <tr><td>前回の作業が消えた</td><td>開く前の画面の「前回の作業を復元」で戻せます(ファイルへの保存の代わりにはなりません)。</td></tr>
+      <tr><td>大きい図面が小さく表示される</td><td>iPadには、画像の大きさの上限があります。表示用の画像だけ縮小しており、座標は元の大きさのままです。書き出しは、解像度(dpi)を自動で下げます。</td></tr>
+    </table>
+  </section>
+</main>
+</div>
+<button id="tocBtn" type="button">目次</button>
+<script>
+  const toc = document.getElementById("toc"), links = [...toc.querySelectorAll("a")];
+  const targets = links.map((a) => document.getElementById(a.getAttribute("href").slice(1)));
+  document.getElementById("tocBtn").onclick = () => toc.classList.toggle("open");
+  links.forEach((a) => a.addEventListener("click", () => toc.classList.remove("open")));
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) {
+      links.forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id));
+      const on = toc.querySelector("a.on"); if (on) on.scrollIntoView({ block: "nearest" });
+    }
+  }, { rootMargin: "0px 0px -78% 0px" });
+  targets.forEach((t) => t && io.observe(t));
+</script>
+</body>
+</html>
