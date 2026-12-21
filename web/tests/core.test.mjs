@@ -302,3 +302,17 @@ test("hitTest: 選択中の〇と矢印先端は、触れた点に近いほう�
   // 〇の縁のすぐ外(矢印の反対側) → 〇
   assert.equal(C.hitTest([a], a.x - g.rx - g.ring / 2 - 4, a.y, 1, 0, 0, false, true)?.part, "circle");
 });
+
+test("GPSの登録: 図面の大きさ(w,h)の保持と、他ページでの使い方", () => {
+  const raw = { p1: { x: 100, y: 100, lat: 35, lon: 139 }, p2: { x: 900, y: 600, lat: 35.0005, lon: 139.0007 }, w: 1000, h: 700 };
+  const pair = C.cleanGpsPair(raw);
+  assert.equal(pair.w, 1000);
+  assert.equal(C.cleanGpsPair({ ...raw, w: "x" }).w, undefined);
+  assert.equal(C.gpsReuseKind(pair, 1000, 700), "same");
+  assert.equal(C.gpsReuseKind(pair, 2000, 1400), "ratio");
+  assert.equal(C.gpsReuseKind(pair, 1000, 1400), "other");
+  assert.equal(C.gpsReuseKind({ p1: pair.p1, p2: pair.p2 }, 1000, 700), "other");
+  const sc = C.scaleGpsPair(pair, 2000, 1400);
+  assert.deepEqual([sc.p1.x, sc.p2.y, sc.w, sc.h], [200, 1200, 2000, 1400]);
+  assert.equal(sc.p2.lat, 35.0005);
+});
