@@ -1264,6 +1264,19 @@ function allRows() {
 
 const FIX1 = C.TREE_COLS[0][3];
 
+// 撮影した写真の数(注記ごと)。写真は端末内のDBにあるので、数えて覚えておき、変わったら表を描き直す
+const photoCounts = new Map();
+async function loadPhotoCounts() {
+  try {
+    const m = new Map();
+    for (const ph of await IO.idbList("photo:")) if (ph.aid) m.set(ph.aid, (m.get(ph.aid) || 0) + 1);
+    const same = m.size === photoCounts.size && [...m].every(([k, v]) => photoCounts.get(k) === v);
+    if (same) return;
+    photoCounts.clear(); for (const [k, v] of m) photoCounts.set(k, v);
+    refreshTable();
+  } catch (e) { /* 数えられなくても作業は止めない */ }
+}
+
 function refreshTable() {
   cancelEdit();
   for (const r of allRows()) { if (!r.a.id) r.a.id = C.newId(); if (typeof r.a.memo !== "string") r.a.memo = ""; }
@@ -1284,7 +1297,7 @@ function refreshTable() {
     let status_ = "", cls = "";
     if (!C.isPlaced(a)) { status_ = "未配置"; cls = "unplaced"; }
     else if (info.dup_rows.has(`${r.pg}:${r.idx}`)) { status_ = "重複"; cls = "dup"; }
-    html += rowHtml(`${r.pg}:${r.idx}`, C.tableRowValues(r.pg, a, status_).concat(C.tableFontValues(a)), cls, a.memo || "");
+    html += rowHtml(`${r.pg}:${r.idx}`, C.tableRowValues(r.pg, a, status_).concat(C.tableFontValues(a)), cls, a.memo || "", photoCounts.get(a.id) || "");
     (a.extra || []).forEach((e, k) => { html += rowHtml(`${r.pg}:${r.idx}:${k + 1}`, C.tableChildValues(r.pg, e, k + 1).concat(["", ""]), "child"); });
   }
   html += "</tbody>";
@@ -1299,7 +1312,7 @@ function refreshTable() {
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
-function rowHtml(iid, vals, cls, memo = null) {
+function rowHtml(iid, vals, cls, memo = null, photos = "") {
   let h = `<tr data-iid="${iid}" class="${cls}">`;
   let j = 0;
   C.TREE_COLS.forEach((c, i) => {
@@ -1309,6 +1322,7 @@ function rowHtml(iid, vals, cls, memo = null) {
       else h += `<td data-c="memo" class="memocell"><button class="memobtn${memo ? " on" : ""}" title="${esc(memo || "メモを入力")}">${memo ? "📝" : "＋"}</button></td>`;
       return;
     }
+    if (c[0] === "ph") { h += `<td data-c="ph">${photos}</td>`; return; }
     h += `<td data-c="${c[0]}" class="${fix}">${esc(vals[j++])}</td>`;
   });
   return h + "</tr>";
@@ -1889,6 +1903,7 @@ async function onPhotoTaken(file) {
     while (await exists(name)) { n++; name = `${base}-${n}.${ext}`; }
     await IO.idbSet("photo:" + name, { name, num, memo: S.shootMemo, aid: S.shootId, stamp, t: d.getTime(), blob: file });
   } catch (e) { await alertBox("写真を保存できませんでした。\n" + (e && e.message ? e.message : e)); return; }
+  loadPhotoCounts();
   status(`写真を保存しました: ${name}(メニュー → 写真を確認)`);
 }
 
@@ -2454,6 +2469,7 @@ async function showPhotos() {
       del.onclick = async () => {
         await IO.idbDelete("photo:" + ph.name);
         list = list.filter((x) => x !== ph);
+        loadPhotoCounts();
         render();
       };
       row.append(th, nm, save, del);
@@ -2487,7 +2503,7 @@ async function showPhotos() {
       row: true,
     });
     if (ok) {
-      try { for (const ph of list) await IO.idbDelete("photo:" + ph.name); list = []; }
+      try { for (const ph of list) await IO.idbDelete("photo:" + ph.name); list = []; loadPhotoCounts(); }
       catch (e) { await alertBox("削除できませんでした。\n" + (e && e.message ? e.message : e)); try { list = (await IO.idbList("photo:")).sort((p, q) => q.t - p.t); } catch (_) {} }
     }
     render();
@@ -2586,6 +2602,7 @@ function init() {
   setPlaceMode(true, true);
   loadCommonToUI();
   refreshTable();
+  loadPhotoCounts();
   updateTitle();
   resize();
   checkBackup().then((b) => { if (b) status("前回の作業を復元できます(下の「前回の作業を復元」ボタン)"); });
@@ -2598,4 +2615,4 @@ window.addEventListener("unhandledrejection", (e) => status("エラー: " + ((e.
 init();
 
 // テストやデバッグ用(通常の操作には使いません)
-window.__npa = { S, C, IO, onShutter, onGpsButton, setGpsEnabled, regTap, gpsGhost, curGpsMap, newDrawing, openAnnotFiles, openPicked, readSources, goPage, fit, draw, renderExport, annotData, annotDataWithDrawings, placeAt, select, refreshTable, setTableVisible, applyPageOrder, pageCount };
+window.__npa = { loadPhotoCounts, photoCounts, S, C, IO, onShutter, onGpsButton, setGpsEnabled, regTap, gpsGhost, curGpsMap, newDrawing, openAnnotFiles, openPicked, readSources, goPage, fit, draw, renderExport, annotData, annotDataWithDrawings, placeAt, select, refreshTable, setTableVisible, applyPageOrder, pageCount };
