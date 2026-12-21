@@ -1242,8 +1242,11 @@ cv.addEventListener("wheel", (e) => {
   e.preventDefault();
   if (!S.base) return;
   const pt = localPt(e);
-  if (e.ctrlKey || e.metaKey) {
-    const step = Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 50);
+  // マウスのホイール(1目盛りが大きく、横の動きがない)は、ポインターを中心に拡大・縮小。
+  // トラックパッドの2本指(細かい値・横の動きあり)は移動、ピンチ(Ctrl付き)は拡大・縮小。Shift+ホイールは左右の移動
+  const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
+  if (e.ctrlKey || e.metaKey || (mouseWheel && !e.shiftKey)) {
+    const step = Math.sign(e.deltaY) * Math.min(1, e.deltaMode !== 0 ? Math.abs(e.deltaY) / 3 : Math.abs(e.deltaY) / 50);
     zoomAt(pt, S.view.z * Math.pow(1.15, -step));
   } else if (e.shiftKey && !e.deltaX) {
     S.view.tx -= e.deltaY; requestDraw();
@@ -1588,6 +1591,7 @@ function setTableVisible(v) {
       requestDraw();
     }
   }
+  placeGpsBar();
   status(v ? "表を表示しました" : "表を隠しました(図面が広く表示されます。「表の表示」で戻せます)");
 }
 
@@ -1727,12 +1731,12 @@ function setPlaceMode(v, quiet = false) {
 }
 
 // ------------------------------------------------------------ 撮影モード ---
-/** 撮影モード: 右下に「撮影」ボタンを出す(表の表示・非表示に関係なく同じ位置)。番号を選んで押すと、その番号の写真を撮る */
+/** 撮影モード: 右下に「カメラ起動」ボタンを出す(表の表示・非表示に関係なく同じ位置)。番号を選んで押すと、その番号の写真を撮る */
 function setShootMode(v) {
   S.shootMode = v;
   $("#btnShootMode").classList.toggle("on", v);
   updateShutter();
-  status(v ? "撮影モード ON: 番号を選んで、右下の「撮影」を押してください" : "撮影モード OFF");
+  status(v ? "撮影モード ON: 番号を選んで、右下の「カメラ起動」を押してください" : "撮影モード OFF");
 }
 
 /** 番号ごとのメモを入力する窓。ファイル名に使えない文字は入力した時点で取り除く */
@@ -1850,7 +1854,7 @@ function setGpsEnabled(v, quiet = false) {
   if (!quiet) status(v ? "GPS機能を使用する: ON(「撮影モード」の横に「GPS」ボタンが出ました)" : "GPS機能を使用する: OFF(GPSボタンを隠しました。2点の登録は残ります)");
 }
 
-/** 右下の「撮影」ボタンは、撮影モードのとき、またはGPSで現在地を追っているときに出す */
+/** 右下の「カメラ起動」ボタンは、撮影モードのとき、またはGPSで現在地を追っているときに出す */
 function updateShutter() {
   $("#btnShutter").hidden = !(S.shootMode || (S.gpsOn && !!S.follow));
 }
@@ -1922,7 +1926,7 @@ function stopFollow() {
 function resumeFollow() {
   if (!S.follow) return;
   S.follow.paused = false;
-  if (S.sel !== null) select(null); // 調整した番号の選択を外す(次の「撮影」で、現在地の番号を置くため)
+  if (S.sel !== null) select(null); // 調整した番号の選択を外す(次の「カメラ起動」で、現在地の番号を置くため)
   pickHeading(); renderGpsBar(); requestDraw();
 }
 function onFix(f, p) {
@@ -1980,10 +1984,10 @@ function gpsGrab(g) {
   setNext(parseInt(g.ann.num, 10) + 1);
   S.follow.paused = true;
   refreshTable(); requestDraw(); syncTableSel(); renderGpsBar();
-  status(`番号 ${g.ann.num} を現在地に置きました。位置・矢印の向きを直して、「撮影」(または「追従に戻す」)を押してください`);
+  status(`番号 ${g.ann.num} を現在地に置きました。位置・矢印の向きを直して、「カメラ起動」(または「追従に戻す」)を押してください`);
 }
 
-/** 追従中の「撮影」。番号を選んでいなければ、現在地の番号をその位置・向きで置いて撮影する */
+/** 追従中の「カメラ起動」。番号を選んでいなければ、現在地の番号をその位置・向きで置いて撮影する */
 function gpsPlaceAndShoot(g) {
   pushUndo();
   anns().push(g.ann);
@@ -2012,9 +2016,18 @@ function onShutter() {
 }
 
 // ---- 案内バー ----
+/** GPSの案内バーの置き場所: ふだんは右の表の上。表を隠しているときだけ、図面の上に重ねる */
+function placeGpsBar() {
+  const bar = $("#gpsBar"), panel = $("#panel");
+  if (S.showTable) { if (bar.parentElement !== panel) panel.prepend(bar); }
+  else if (bar.parentElement !== $("#stage")) $("#stage").appendChild(bar);
+  bar.classList.toggle("floating", !S.showTable);
+}
 function renderGpsBar() {
   const bar = $("#gpsBar");
   const f = S.follow, r = S.reg;
+  $("#btnGps").classList.toggle("on", !!(S.gpsOn && (f || r))); // 撮影モードと同じく、GPSを使っている間は青(追従を止めている間も)
+  placeGpsBar();
   if (!S.gpsOn || (!f && !r)) { bar.hidden = true; bar.innerHTML = ""; return; }
   const btn = (act, label, cls = "") => `<button class="btn ${cls}" data-act="${act}">${label}</button>`;
   let btns;
@@ -2042,7 +2055,7 @@ function updateGpsInfo() {
     const map = curGpsMap();
     if (f.err) html = `<span class="warn">${f.err}</span>`;
     else if (!map) html = "このページは2点が未登録です。「GPS」ボタンで登録してください";
-    else if (f.paused) html = "<b>追従を停止中</b>: 位置・向きを直して「撮影」、または「追従に戻す」";
+    else if (f.paused) html = "<b>追従を停止中</b>: 位置・向きを直して「カメラ起動」、または「追従に戻す」";
     else if (!f.fix) html = "現在地を取得中…";
     else {
       const g = gpsGhost();
@@ -2384,11 +2397,11 @@ const HELP_STEPS = [
   ["5. 共通ステータスを決める", ["文字サイズ・矢印の長さと太さ・色を決めて「更新」を押すと、「共通」にしている番号すべてに反映されます。", "表の「共通」列をタップして OFF にすると、その番号だけ個別の値にできます。"]],
   ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "番号の欄には、連番や複数の番号も書けます。「3,4」(カンマ区切り)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。重複・欠番の判定は、番号ごとに行われます。3桁以上や複数の番号の〇は、横に長い楕円になります。",
    "「表の表示」スイッチで表を隠し、図面を広く使えます。"]],
-  ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「撮影」ボタンが出ます(青くなります)。", "番号を選んで「撮影」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
-  ["8. GPSで現在地に番号を出す", ["メニュー → 「GPS機能を使用する」をONにすると、「撮影モード」の横に「GPS」ボタンが出ます(最初はOFFです)。",
+  ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「カメラ起動」ボタンが出ます(青くなります)。", "番号を選んで「カメラ起動」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
+  ["8. GPSで現在地に番号を出す", ["メニュー → 「GPS機能を使用する」をONにすると、「撮影モード」の横に「GPS」ボタンが出ます(最初はOFFです)。GPSを使っている間(追従を止めている間も)、ボタンは青くなります。案内と操作ボタンは、右の表の上に出ます。",
    "「GPS」を押すと、そのページで2点を登録します。図面の上で位置のわかる場所をタップし、その場所に立って「ここで取得」を押します。2か所とも行うと、図面上に現在地が出ます。2点はできるだけ離れた場所にすると、向きのずれが小さくなります。",
-   "登録すると、「次の番号」が現在地として図面の上を動きます(青い円は、GPSの誤差の範囲です)。右下の「撮影」を押すと、その場所・向きで番号が置かれ、写真を撮ります。",
-   "動いている番号をタップすると、その場に置かれて追従が止まり、位置や矢印の向きを手で直せます。直したら「撮影」か、上の「追従に戻す」を押します。手で動かしても、最初の2点の登録は変わりません。",
+   "登録すると、「次の番号」が現在地として図面の上を動きます(青い円は、GPSの誤差の範囲です)。右下の「カメラ起動」を押すと、その場所・向きで番号が置かれ、カメラが開きます。",
+   "動いている番号をタップすると、その場に置かれて追従が止まり、位置や矢印の向きを手で直せます。直したら「カメラ起動」か、「追従に戻す」を押します。手で動かしても、最初の2点の登録は変わりません。",
    "登録は編集ファイル(.annot)に保存されます。スマホのGPSは数m〜10m以上ずれることがあり、向きも、歩いているときは進行方向、止まっているときはコンパス(鉄骨の近くではずれます)です。位置情報は https で開いたページでだけ使えます。"]],
   ["9. 保存・書き出し", ["「保存」: 編集ファイル(.annot)に保存します。使っている図面も一緒に入ります。パソコンの Chrome・Edge では、初回に保存先を選び、2回目からは同じファイルに上書きします(別の名前にするには メニュー → 名前を付けて保存)。iPad などでは、保存のたびにダウンロードされます。", "「出力」ボタン: 全ページのPNGと、撮影した写真を、1つのZIPにまとめます。メニューには「表示ページ出力」(いま見ているページのPNG)、「全ページ出力」(全ページのPNGをZIPに)、「全ページ+撮影画像出力」(出力ボタンと同じ)があります。用紙設定のとおりに画像にします。"]],
 ];
@@ -2411,7 +2424,6 @@ function changePage(d) {
 }
 
 function bind() {
-  $("#btnOpen").onclick = () => openFiles();
   $("#btnAdd").onclick = () => addFiles();
   $("#btnEdit").onclick = (e) => showMenuBelow(e.currentTarget, menuItems());
   $("#btnHelp").onclick = showHelp;
@@ -2424,7 +2436,6 @@ function bind() {
   $("#btnOpen2").onclick = () => openFiles();
   $("#btnRestore2").onclick = () => restoreBackup();
   $("#btnSave").onclick = () => saveAnnot();
-  $("#btnExport").onclick = () => exportAllWithPhotos();
   $("#btnUndo").onclick = undo;
   $("#btnRedo").onclick = redo;
   $("#btnDelete").onclick = deleteSelected;

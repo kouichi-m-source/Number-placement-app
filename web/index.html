@@ -18,10 +18,8 @@
 <div id="app">
   <div id="bar1" class="bar">
     <button class="btn" id="btnEdit">メニュー ▾</button>
-    <button class="btn" id="btnOpen" title="図面(PDF・画像)も編集ファイル(.annot)も開けます">開く</button>
     <button class="btn" id="btnAdd" title="開いている作業の最後に、図面(PDF・画像)を追加します">追加</button>
     <button class="btn primary" id="btnSave" title="編集ファイル(.annot)に保存します。使っている図面も含まれます">保存</button>
-    <button class="btn" id="btnExport" title="全ページのPNG画像と、撮影した写真を、1つのZIPにまとめて出力します">出力</button>
     <span class="sep"></span>
     <button class="btn sq" id="btnUndo" title="元に戻す">↶</button>
     <button class="btn sq" id="btnRedo" title="やり直し">↷</button>
@@ -35,7 +33,7 @@
     <button class="btn sq" id="btnZoomIn">＋</button>
     <button class="btn" id="btnFit">全体</button>
     <span class="sep"></span>
-    <button class="btn" id="btnShootMode" title="ONのとき、右下に「撮影」ボタンが出ます。番号を選んで押すと、その番号の写真を撮ります">撮影モード</button>
+    <button class="btn" id="btnShootMode" title="ONのとき、右下に「カメラ起動」ボタンが出ます。番号を選んで押すと、その番号の写真を撮ります">撮影モード</button>
     <button class="btn" id="btnGps" hidden title="GPSで現在地に次の番号を出します(初回は図面の2点を登録します)。メニューの「GPS機能を使用する」がONのときだけ出ます">GPS</button>
     <span class="grow"></span>
     <button class="btn" id="btnPaper">用紙 ▾</button>
@@ -60,7 +58,6 @@
   <div id="main">
     <div id="stage">
       <canvas id="view"></canvas>
-      <div id="gpsBar" hidden></div>
       <div id="empty">
         <div class="big">図面(PDF・画像)か、編集ファイル(.annot)を開いてください</div>
         <div><button class="btn primary" id="btnOpen2">開く</button> <button class="btn" id="btnRestore2" hidden>前回の作業を復元</button></div>
@@ -69,6 +66,7 @@
     </div>
     <div id="sash"></div>
     <aside id="panel">
+      <div id="gpsBar" hidden></div>
       <div id="summary"></div>
       <div id="tableWrap"><table id="tbl"></table></div>
       <div class="panelBtns">
@@ -86,7 +84,7 @@
   <div id="status">図面を開いてください</div>
 </div>
 
-<button id="btnShutter" hidden title="選んでいる番号の写真を撮ります">📷 撮影</button>
+<button id="btnShutter" hidden title="選んでいる番号の写真を撮るため、カメラを起動します">📷 カメラ起動</button>
 <div id="menu" hidden></div>
 <div id="modalBack" hidden><div id="modal"></div></div>
 <input type="file" id="fileOpen" hidden multiple>
