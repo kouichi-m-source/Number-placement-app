@@ -1658,8 +1658,8 @@ class App:
     def hit_test(self, ix, iy, skip_sel=False):
         """クリック位置の注記を探す。戻り値 (注記の番号, "tip"|"shaft"|"circle", 矢印番号) または None。
         矢印番号: 0=1本目, 1以上=2本目以降, None=〇の部分(矢印の選択は変えない)。
-        優先順位: ①選んでいる矢印の先端● ②選んでいる注記のほかの矢印の先端● ③選んでいる矢印の軸
-                  ④選んでいる注記の〇 ⑤ほかの注記の〇(手前のもの) ⑥ほかの矢印(クリック位置にいちばん近いもの)
+        優先順位: ①選んでいる注記の〇か矢印(先端●・軸)。両方に触れたときは触れた点に近いほう(同じなら〇)
+                  ②ほかの注記の〇(手前のもの) ③ほかの矢印(クリック位置にいちばん近いもの)
         skip_sel=True(Alt+クリック)は、選んでいる矢印・〇を除いて探すので、重なっている次の候補を選べる。"""
         K = self.annot_k()
         lst = [size_scaled(a, K) for a in self.anns()]
@@ -1679,14 +1679,25 @@ class App:
         if sel_ok:
             g = geometry(sa)
             shapes = arrow_shapes(sa, g)
+            # 〇と矢印(先端・軸)の両方に触れたときは、触れた点に近いほうを拾う(同じ近さなら〇)
+            cand = None  # (部位, 矢印番号, 距離)
             for k, col, sh in sorted(shapes, key=lambda t: 0 if t[0] == self.sel_arrow else 1):
-                if math.hypot(ix - sh["tip"][0], iy - sh["tip"][1]) <= 10 / self.zoom:
-                    return self.sel, "tip", k
-            for k, col, sh in shapes:
-                if k == self.sel_arrow and shaft_gap(sh) <= tol:
-                    return self.sel, "shaft", k
+                d = math.hypot(ix - sh["tip"][0], iy - sh["tip"][1])
+                if d <= 10 / self.zoom:
+                    cand = ("tip", k, d)
+                    break
+            if cand is None:
+                for k, col, sh in shapes:
+                    if k == self.sel_arrow and shaft_gap(sh) <= tol:
+                        cand = ("shaft", k, max(0.0, shaft_gap(sh)))
+                        break
             if in_circle(g):
-                return self.sel, "circle", None
+                dc = math.hypot(ix - g["cx"], iy - g["cy"])
+                edge = ellipse_dist(g["rx"] + g["ring"] / 2, g["ry"] + g["ring"] / 2, (ix - g["cx"]) / dc, (iy - g["cy"]) / dc) if dc > 0 else float("inf")
+                if cand is None or max(0.0, dc - edge) <= cand[2]:
+                    return self.sel, "circle", None
+            if cand:
+                return self.sel, cand[0], cand[1]
         for i in range(len(lst) - 1, -1, -1):
             a = lst[i]
             if not is_placed(a) or i == self.sel:

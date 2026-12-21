@@ -20,6 +20,7 @@
     <button class="btn" id="btnEdit">メニュー ▾</button>
     <button class="btn" id="btnAdd" title="開いている作業の最後に、図面(PDF・画像)を追加します">追加</button>
     <button class="btn primary" id="btnSave" title="編集ファイル(.annot)に保存します。使っている図面も含まれます">保存</button>
+    <button class="btn" id="btnCapOpen" hidden title="共通ステータスの欄をもう一度出します">共通ステータス</button>
     <span class="sep"></span>
     <button class="btn sq" id="btnUndo" title="元に戻す">↶</button>
     <button class="btn sq" id="btnRedo" title="やり直し">↷</button>
@@ -29,11 +30,11 @@
     <span id="pageLabel">- / -</span>
     <button class="btn sq" id="btnNext">▶</button>
     <span class="sep"></span>
-    <button class="btn sq" id="btnZoomOut">－</button>
-    <button class="btn sq" id="btnZoomIn">＋</button>
     <button class="btn" id="btnFit">全体</button>
     <span class="sep"></span>
+    <label class="nextnum">次の番号 <input id="vNext" type="number" inputmode="numeric" min="0" max="99999" step="1"></label>
     <button class="btn" id="btnShootMode" title="ONのとき、右下に「カメラ起動」ボタンが出ます。番号を選んで押すと、その番号の写真を撮ります">撮影モード</button>
+    <button class="btn" id="btnTblOpen" hidden title="注記一覧の表を出します">表</button>
     <button class="btn" id="btnGps" hidden title="GPSで現在地に次の番号を出します(初回は図面の2点を登録します)。メニューの「GPS機能を使用する」がONのときだけ出ます">GPS</button>
     <span class="grow"></span>
     <button class="btn" id="btnPaper">用紙 ▾</button>
@@ -41,7 +42,7 @@
   </div>
   <div id="bar2" class="bar">
     <div id="commonCap" class="capsule">
-      <b>共通ステータス</b>
+      <button class="btn capLabel" id="btnCapClose" title="押すと共通ステータスの欄をしまいます(「保存」の右のボタンで戻せます)">共通ステータス</button>
       <label>文字サイズ <input id="pFs" type="number" inputmode="decimal" min="4" max="500" step="2"></label>
       <label>矢印の長さ <input id="pLen" type="number" inputmode="decimal" min="0" max="10000" step="5"></label>
       <label>矢印の太さ <input id="pWid" type="number" inputmode="decimal" min="0.5" max="200" step="0.5"></label>
@@ -52,8 +53,6 @@
     </div>
     <span id="pending"></span>
     <span class="grow"></span>
-    <label>次の番号 <input id="vNext" type="number" inputmode="numeric" min="0" max="99999" step="1"></label>
-    <button class="swbtn on" id="btnTbl" role="switch" aria-checked="true" title="注記一覧の表を表示・非表示にします"><span>表の表示</span><span class="sw"><i></i></span><span class="swtxt">ON</span></button>
   </div>
   <div id="main">
     <div id="stage">
@@ -67,7 +66,7 @@
     <div id="sash"></div>
     <aside id="panel">
       <div id="gpsBar" hidden></div>
-      <div id="summary"></div>
+      <div id="summaryRow"><span id="summary"></span><button class="btn" id="btnTblClose" title="表を閉じて、図面を広く使います">表を閉じる</button></div>
       <div id="tableWrap"><table id="tbl"></table></div>
       <div class="panelBtns">
         <button class="btn" id="btnInsert">下に行を挿入</button>

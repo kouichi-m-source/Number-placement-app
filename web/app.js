@@ -276,10 +276,6 @@ function zoomAt(pt, z) {
   S.view.ty = pt.y - iy * z;
   requestDraw();
 }
-function zoomBy(f) {
-  const { w, h } = stageSize();
-  zoomAt({ x: w / 2, y: h / 2 }, S.view.z * f);
-}
 
 function draw() {
   const dpr = window.devicePixelRatio || 1;
@@ -1576,10 +1572,7 @@ function setTableVisible(v) {
   S.showTable = v;
   $("#panel").hidden = !v;
   $("#sash").hidden = !v;
-  const b = $("#btnTbl");
-  b.classList.toggle("on", v);
-  b.setAttribute("aria-checked", String(v));
-  $("#btnTbl .swtxt").textContent = v ? "ON" : "OFF";
+  $("#btnTblOpen").hidden = v;
   cancelEdit();
   resize();
   if (S.base) {
@@ -1592,7 +1585,45 @@ function setTableVisible(v) {
     }
   }
   placeGpsBar();
-  status(v ? "表を表示しました" : "表を隠しました(図面が広く表示されます。「表の表示」で戻せます)");
+  status(v ? "表を表示しました" : "表を隠しました(図面が広く表示されます。メニュー行の「表」で戻せます)");
+}
+
+// ------------------------------------------------------ 共通ステータス欄のしまう・出す ---
+/** 共通ステータスの欄を「保存」の右のボタンへ縮めてしまう/ボタンから元の位置へ広げる(アニメーション付き) */
+function setCommonCollapsed(v) {
+  const cap = $("#commonCap"), btn = $("#btnCapOpen");
+  if (cap.classList.contains("closing")) return;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finish = () => { cap.classList.remove("closing"); resize(); requestDraw(); };
+  if (v) {
+    if (cap.hidden) return;
+    btn.hidden = false;
+    const a = cap.getBoundingClientRect(), b = btn.getBoundingClientRect();
+    if (reduce || !cap.animate || !a.width) { cap.hidden = true; finish(); return; }
+    cap.classList.add("closing");
+    btn.style.opacity = "0";
+    cap.style.transformOrigin = "0 0";
+    const an = cap.animate([
+      { transform: "none", opacity: 1 },
+      { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.width / a.width}, ${b.height / a.height})`, opacity: 0.15 },
+    ], { duration: 240, easing: "ease-in" });
+    an.onfinish = an.oncancel = () => { cap.hidden = true; cap.style.transformOrigin = ""; btn.style.opacity = ""; finish(); };
+  } else {
+    if (!cap.hidden) return;
+    const b = btn.getBoundingClientRect();
+    cap.hidden = false;
+    btn.hidden = true;
+    const a = cap.getBoundingClientRect();
+    resize(); requestDraw();
+    if (reduce || !cap.animate || !a.width) return;
+    cap.classList.add("closing");
+    cap.style.transformOrigin = "0 0";
+    const an = cap.animate([
+      { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.width / a.width}, ${b.height / a.height})`, opacity: 0.15 },
+      { transform: "none", opacity: 1 },
+    ], { duration: 240, easing: "ease-out" });
+    an.onfinish = an.oncancel = () => { cap.style.transformOrigin = ""; cap.classList.remove("closing"); };
+  }
 }
 
 // ------------------------------------------------------ ページの入れ替え ---
@@ -2396,7 +2427,7 @@ const HELP_STEPS = [
   ["4. 矢印を付ける", ["置くときに、そのままドラッグすると矢印の向きが決まります。", "選んだ番号の矢印の先端の●をドラッグすると、向き・長さを変えられます。長押し(右クリック)で、矢印の追加などのメニューが出ます。"]],
   ["5. 共通ステータスを決める", ["文字サイズ・矢印の長さと太さ・色を決めて「更新」を押すと、「共通」にしている番号すべてに反映されます。", "表の「共通」列をタップして OFF にすると、その番号だけ個別の値にできます。"]],
   ["6. 表で確認・編集する", ["行をタップすると図面上の番号が選ばれます。選んだ行のセルをもう一度タップすると編集できます。", "番号の欄には、連番や複数の番号も書けます。「3,4」(カンマ区切り)や「3-5」(ハイフン)と書くと、1つの〇に複数の番号が入ります。重複・欠番の判定は、番号ごとに行われます。3桁以上や複数の番号の〇は、横に長い楕円になります。",
-   "「表の表示」スイッチで表を隠し、図面を広く使えます。"]],
+   "「表を閉じる」ボタンで表を隠し、図面を広く使えます(閉じている間はメニュー行の「表」で戻します)。"]],
   ["7. 写真を撮る(撮影モード)", ["上の「撮影モード」をONにすると、右下に「カメラ起動」ボタンが出ます(青くなります)。", "番号を選んで「カメラ起動」を押すと、カメラが開きます。写真は「日付_時刻_番号○.jpg」の名前で、このアプリの専用の保管場所に入ります。", "メニュー → 写真を確認 で一覧を見て、「保存」や「すべてZIPで保存」で取り出せます。"]],
   ["8. GPSで現在地に番号を出す", ["メニュー → 「GPS機能を使用する」をONにすると、「撮影モード」の横に「GPS」ボタンが出ます(最初はOFFです)。GPSを使っている間(追従を止めている間も)、ボタンは青くなります。案内と操作ボタンは、右の表の上に出ます。",
    "「GPS」を押すと、そのページで2点を登録します。図面の上で位置のわかる場所をタップし、その場所に立って「ここで取得」を押します。2か所とも行うと、図面上に現在地が出ます。2点はできるだけ離れた場所にすると、向きのずれが小さくなります。",
@@ -2432,7 +2463,10 @@ function bind() {
   $("#btnGps").onclick = onGpsButton;
   $("#gpsBar").addEventListener("click", onGpsBarClick);
   $("#filePhoto").addEventListener("change", (e) => onPhotoTaken(e.target.files && e.target.files[0]));
-  $("#btnTbl").onclick = () => setTableVisible(!S.showTable);
+  $("#btnTblOpen").onclick = () => setTableVisible(true);
+  $("#btnTblClose").onclick = () => setTableVisible(false);
+  $("#btnCapClose").onclick = () => setCommonCollapsed(true);
+  $("#btnCapOpen").onclick = () => setCommonCollapsed(false);
   $("#btnOpen2").onclick = () => openFiles();
   $("#btnRestore2").onclick = () => restoreBackup();
   $("#btnSave").onclick = () => saveAnnot();
@@ -2441,8 +2475,6 @@ function bind() {
   $("#btnDelete").onclick = deleteSelected;
   $("#btnPrev").onclick = () => changePage(-1);
   $("#btnNext").onclick = () => changePage(1);
-  $("#btnZoomOut").onclick = () => zoomBy(0.8);
-  $("#btnZoomIn").onclick = () => zoomBy(1.25);
   $("#btnFit").onclick = fit;
   $("#btnPaper").onclick = showPaperPanel;
   $("#btnApply").onclick = applyCommon;

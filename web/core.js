@@ -483,13 +483,24 @@ export function hitTest(lst, ix, iy, zoom, sel, selArrow, skipSel = false, touch
     const g = geometry(sa);
     const shapes = arrowShapes(sa, g);
     const sorted = shapes.slice().sort((p, q) => (p.k === selArrow ? 0 : 1) - (q.k === selArrow ? 0 : 1));
+    // 〇と矢印(先端・軸)の両方に触れたときは、触れた点に近いほうを拾う(同じ近さなら〇)
+    let cand = null; // {part, k, d}
     for (const { k, sh } of sorted) {
-      if (Math.hypot(ix - sh.tip[0], iy - sh.tip[1]) <= tipR) return { idx: sel, part: "tip", k };
+      const d = Math.hypot(ix - sh.tip[0], iy - sh.tip[1]);
+      if (d <= tipR) { cand = { part: "tip", k, d }; break; }
     }
-    for (const { k, sh } of shapes) {
-      if (k === selArrow && shaftGap(sh) <= tol) return { idx: sel, part: "shaft", k };
+    if (!cand) {
+      for (const { k, sh } of shapes) {
+        if (k === selArrow && shaftGap(sh) <= tol) { cand = { part: "shaft", k, d: Math.max(0, shaftGap(sh)) }; break; }
+      }
     }
-    if (inCircle(g)) return { idx: sel, part: "circle", k: null };
+    if (inCircle(g)) {
+      const dc = Math.hypot(ix - g.cx, iy - g.cy);
+      const edge = dc > 0 ? ellipseDist(g.rx + g.ring / 2, g.ry + g.ring / 2, (ix - g.cx) / dc, (iy - g.cy) / dc) : Infinity;
+      const dCirc = Math.max(0, dc - edge);
+      if (!cand || dCirc <= cand.d) return { idx: sel, part: "circle", k: null };
+    }
+    if (cand) return { idx: sel, part: cand.part, k: cand.k };
   }
   for (let i = lst.length - 1; i >= 0; i--) {
     const a = lst[i];
