@@ -107,3 +107,21 @@ python3 legacy/win-app/tests/test_gps_win.py  # (停止中のWin版)gps を保�
 ```
 
 (`pyref.json` は保存済みの基準値です。作り直す `legacy/win-app/tests/make_pyref.py` は、停止中のWin版を読み込みます。)
+
+## ファイル構成(web/)
+
+| ファイル | 中身 |
+| --- | --- |
+| `app.js` | 起動、描画、図面上の操作、ボタン |
+| `state.js` | 画面の状態と共通の小さなもの |
+| `dialog.js` | ダイアログ・メニュー・下の欄の案内 |
+| `files.js` | 図面と編集ファイルの読み込み・保存・書き出し |
+| `backup.js` | ブラウザ内の一時保存(自動バックアップ) |
+| `table.js` | 注記一覧の表 |
+| `photos.js` | カメラ起動と撮影した写真 |
+| `gps.js` | GPSの登録と現在地の追従 |
+| `core.js` | 計算とデータの扱い(画面に触らない) |
+| `render.js` | 注記の描画 |
+| `io.js` | ファイル・IndexedDB・PDF の入出力 |
+
+`web/` に `.js` を足したら、`sw.js` の保存リストにも足してください(テストで確認します)。
