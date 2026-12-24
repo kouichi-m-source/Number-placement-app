@@ -617,6 +617,8 @@ async function openAnnotFiles(files) {
     data = JSON.parse(await annotFile.text());
     if (!data || typeof data !== "object" || !data.pages) throw new Error("編集ファイルの形式ではありません");
     if (!C.isCurrentFormat(data)) throw new Error("古い形式(version 2 以前)の編集ファイルは読み込めません");
+    const bad = C.annotError(data);
+    if (bad) throw new Error(bad);
   } catch (e) { await alertBox("読み込めませんでした。\n" + e.message); return; }
   const infos = data.sources;
   // 図面を含む編集ファイルは、含まれている図面をそのまま使う。含まれていないものだけ、選ばれたファイルから探す

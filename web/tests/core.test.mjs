@@ -332,3 +332,14 @@ test("数字のフォント・太字: 古い注記は標準、〇の幅はフォ
   assert.equal(m.pages[0][0].font, "mono"); assert.equal(m.pages[0][1].font, "gothic"); assert.equal(m.pages[0][1].bold, false);
   assert.deepEqual(C.tableFontValues(m.pages[0][0]), ["等幅", "☐"]);
 });
+
+test("壊れた編集ファイルは、反映する前に理由を返す。正しいファイルは通り、元のデータは変わらない", () => {
+  const good = JSON.parse(fs.readFileSync(path.join(here, "../../samples/sample.annot"), "utf8"));
+  const before = JSON.stringify(good);
+  assert.equal(C.annotError(good), null);
+  assert.equal(JSON.stringify(good), before);
+  for (const pages of [null, [], { 0: [null] }, { 0: 5 }, { x: [] }, { 0: [{ extra: [null] }] }]) {
+    assert.equal(typeof C.annotError({ ...good, pages }), "string", JSON.stringify(pages));
+  }
+  assert.equal(typeof C.annotError({ ...good, sources: [null] }), "string");
+});
