@@ -717,41 +717,92 @@ function applyAnnot(data, annotName) {
 
 // ------------------------------------------------ 一時保存(自動バックアップ) ---
 // このタブを見分ける印。タブやアプリを閉じると消える(再読み込みでは残る)。
-// 一時保存にこの印を付けておき、印が違う(=一度閉じた)一時保存は、次に開いたときに捨てる。
-const SESSION_ID = (() => {
-  try {
-    let v = sessionStorage.getItem("npa-sid");
-    if (!v) { v = C.newId(); sessionStorage.setItem("npa-sid", v); }
-    return v;
-  } catch (e) { return C.newId(); }
-})();
-async function discardBackup() {
-  for (const k of ["meta", "blobs", "blob"]) { try { await IO.idbDelete(k); } catch (e) { /* なし */ } }
+// 一時保存はこの印ごとに分けて持つ。開いているタブは印の名前でロック(Web Locks)を持ち続けるので、
+// ロックが無い印の一時保存は「閉じたタブの分」とわかる。次にアプリを開いたときに捨てる。
+const SID_KEY = "npa-sid";
+const LOCK_PREFIX = "npa-tab:";
+/** 印のロックを取って持ち続ける。ほかのタブが持っていれば false */
+function holdLock(sid) {
+  return new Promise((resolve) => {
+    navigator.locks.request(LOCK_PREFIX + sid, { ifAvailable: true }, (lock) => {
+      resolve(!!lock);
+      return lock ? new Promise(() => {}) : undefined;
+    }).catch(() => resolve(true));
+  });
 }
+async function claimSession() {
+  let sid = null;
+  try { sid = sessionStorage.getItem(SID_KEY); } catch (e) { /* 使えない環境では毎回新しい印 */ }
+  if (navigator.locks) {
+    let held = false;
+    if (sid) {
+      // 再読み込みの直後は、前の画面のロックがまだ残っていることがあるので、少し待って取り直す
+      for (let i = 0; i < 6 && !held; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 200));
+        held = await holdLock(sid);
+      }
+    }
+    if (!held) { sid = C.newId(); await holdLock(sid); } // 初回、または「タブを複製」した側
+  } else if (!sid) sid = C.newId();
+  try { sessionStorage.setItem(SID_KEY, sid); } catch (e) { /* 同上 */ }
+  return sid;
+}
+const sessionReady = claimSession();
+
+/** 閉じたタブの一時保存を捨てる。分ける前の形式(meta / blobs / blob)は、このタブの分なら引き継ぐ */
+async function cleanupBackups() {
+  const sid = await sessionReady;
+  const old = await IO.idbGet("meta");
+  if (old && old.sid === sid) {
+    let blobs = await IO.idbGet("blobs");
+    if (!blobs) { // 図面が1つだった頃の保存形式
+      const one = await IO.idbGet("blob");
+      if (one && old.srcName) blobs = [{ name: old.srcName, blob: one }];
+    }
+    if (blobs) await IO.idbSet("blobs:" + sid, blobs);
+    await IO.idbSet("meta:" + sid, old);
+  }
+  const alive = new Set([sid]);
+  if (navigator.locks) {
+    for (const l of (await navigator.locks.query()).held || []) if (l.name.startsWith(LOCK_PREFIX)) alive.add(l.name.slice(LOCK_PREFIX.length));
+  }
+  for (const k of await IO.idbKeys()) {
+    const m = /^(?:meta|blobs):(.+)$/.exec(k);
+    if (["meta", "blobs", "blob"].includes(k) || (m && !alive.has(m[1]))) await IO.idbDelete(k);
+  }
+}
+let cleanupDone = null;
+const cleanupOnce = () => (cleanupDone ||= cleanupBackups().catch(() => {}));
+
+const BACKUP_FAILED = "※作業の自動バックアップができませんでした(再読み込みすると戻せません)。「保存」でファイルに残してください";
 let autosaveTimer = null;
 function scheduleAutosave() {
   clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(async () => {
     if (!S.base) return;
     try {
-      await IO.idbSet("meta", { annot: annotData(), annotName: S.annotName, savedAt: Date.now(), sid: SESSION_ID });
+      const sid = await sessionReady;
+      await cleanupOnce();
+      await IO.idbSet("meta:" + sid, { annot: annotData(), annotName: S.annotName, savedAt: Date.now() });
       S.savedBackup = true;
-    } catch (e) { /* 保存できない環境(プライベートモードなど)では何もしない */ }
+    } catch (e) { status(BACKUP_FAILED); }
   }, 1500);
 }
 async function saveBlobBackup() {
-  try { await IO.idbSet("blobs", S.sources.map((s) => ({ name: s.name, blob: s.blob }))); } catch (e) { /* 同上 */ }
+  const list = S.sources.map((s) => ({ name: s.name, blob: s.blob }));
+  try {
+    const sid = await sessionReady;
+    await cleanupOnce();
+    await IO.idbSet("blobs:" + sid, list);
+  } catch (e) { status(BACKUP_FAILED); }
   scheduleAutosave();
 }
 async function checkBackup() {
   try {
-    const meta = await IO.idbGet("meta");
-    if (meta && meta.sid !== SESSION_ID) { await discardBackup(); return null; } // 閉じたあとに開き直した: 前回の作業は残さない
-    let blobs = await IO.idbGet("blobs");
-    if (!blobs) { // 図面が1つだった頃の保存形式
-      const one = await IO.idbGet("blob");
-      if (one && meta && meta.srcName) blobs = [{ name: meta.srcName, blob: one }];
-    }
+    await cleanupOnce();
+    const sid = await sessionReady;
+    const meta = await IO.idbGet("meta:" + sid);
+    const blobs = await IO.idbGet("blobs:" + sid);
     if (meta && blobs && blobs.length) {
       $("#btnRestore2").hidden = false;
       return { meta, blobs };

@@ -44,6 +44,17 @@ export async function idbGet(key) {
   });
 }
 
+/** 保存してあるキー(文字列)を、すべて返す */
+export async function idbKeys() {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readonly");
+    const rq = tx.objectStore(STORE).getAllKeys();
+    rq.onsuccess = () => { db.close(); resolve(rq.result.filter((k) => typeof k === "string")); };
+    rq.onerror = () => { db.close(); reject(rq.error); };
+  });
+}
+
 /** キーの先頭が prefix の値を、すべて返す(写真の一覧用) */
 export async function idbList(prefix) {
   const db = await openDb();
