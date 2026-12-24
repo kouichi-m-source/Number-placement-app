@@ -653,6 +653,24 @@ export function isCurrentFormat(d) {
   return !!d && d.version === 3 && Array.isArray(d.sources) && d.sources.length > 0 && Array.isArray(d.page_order);
 }
 
+/** 編集ファイルの中身を、画面に反映する前に検査する。問題があれば理由の文字列、なければ null。data は書き換えない */
+export function annotError(data) {
+  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!data.sources.every(isObj)) return "図面の情報が壊れています";
+  if (!isObj(data.pages)) return "注記の情報が壊れています";
+  for (const [k, list] of Object.entries(data.pages)) {
+    if (!/^\d+$/.test(k) || !Array.isArray(list) || !list.every(isObj)) return "注記の情報が壊れています";
+    for (const a of list) if (Array.isArray(a.extra) && !a.extra.every(isObj)) return "矢印の情報が壊れています";
+  }
+  try { // 実際の変換を写しで一度通して、読めることを確かめる
+    const { pages } = migrateLoaded(clone(data));
+    ensureAnnExtras(pages);
+    analyzeNumbers(pages);
+    for (const [k, list] of Object.entries(pages)) for (const a of list) { tableRowValues(Number(k), a); (a.extra || []).forEach((e, i) => tableChildValues(Number(k), e, i + 1)); }
+  } catch (e) { return "注記の情報が壊れています"; }
+  return null;
+}
+
 /** 読み込んだ page_order を検査する。使えなければ null(呼び出し側で「頭から全ページ」にする)。pageCounts は図面ごとのページ数 */
 export function validPageOrder(raw, pageCounts) {
   if (!Array.isArray(raw)) return null;
