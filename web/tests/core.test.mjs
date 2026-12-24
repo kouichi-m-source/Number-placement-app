@@ -343,3 +343,9 @@ test("壊れた編集ファイルは、反映する前に理由を返す。正�
   }
   assert.equal(typeof C.annotError({ ...good, sources: [null] }), "string");
 });
+
+test("オフライン用の保存リスト(sw.js)に、画面の部品がすべて入っている", () => {
+  const web = path.join(here, "..");
+  const sw = fs.readFileSync(path.join(web, "sw.js"), "utf8");
+  for (const f of fs.readdirSync(web).filter((n) => n.endsWith(".js") && n !== "sw.js")) assert.ok(sw.includes(`"${f}"`), f);
+});
